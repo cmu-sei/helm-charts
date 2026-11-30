@@ -24,6 +24,10 @@ grep -q 'name: system-packages' <<<"$out" && grep -q 'LD_LIBRARY_PATH' <<<"$out"
 out=$(render --set 'systemPackages.packages={ghostscript}' --set 'systemPackages.paths={/tmp}'); [ $? -eq 0 ] && [ "$(count system-packages "$out")" = 0 ]
 check "systemPackages disabled ignores its lists, so enabled=false is a kill switch" $?
 rejects "systemPackages empty packages fails" "empty systemPackages.packages" --set systemPackages.enabled=true
+rejects "icu data package without /usr/share/icu in paths fails" "does not include /usr/share/icu" --set systemPackages.enabled=true \
+  --set 'systemPackages.dataPackages={icu-data-full}' --set 'systemPackages.paths={/usr/share/ghostscript}'
+rejects "icu data in packages without /usr/share/icu in paths fails" "does not include /usr/share/icu" --set systemPackages.enabled=true \
+  --set 'systemPackages.packages={icu-data-full}' --set 'systemPackages.paths={/etc/fonts}'
 rejects "systemPackages relative path fails" "not an absolute path" "${SP[@]}" --set 'systemPackages.paths={usr/share/icu}'
 rejects "systemPackages code tree path fails" "lies where the chart mounts" "${SP[@]}" --set 'systemPackages.paths={/var/www/html/x}'
 rejects "systemPackages duplicate path fails" "duplicates or nests" "${SP[@]}" --set 'systemPackages.paths={/etc/fonts,/etc/fonts}'

@@ -728,6 +728,11 @@ Validate required values for Moodle deployment
 {{- fail "ERROR: extraEnvVars sets LD_LIBRARY_PATH while systemPackages.enabled=true, and the chart sets it to systemPackages.mountPath/lib.\n  Remove it from extraEnvVars, or add its directories to a package's lib/ instead." }}
 {{- end }}
 {{- end }}
+{{- range $pkg := (concat ($sysPkgs.packages | default list) ($sysPkgs.dataPackages | default list)) }}
+{{- if and (hasPrefix "icu-data" ($pkg | toString)) (not (has "/usr/share/icu" ($sysPkgs.paths | default list))) }}
+{{- fail (printf "ERROR: systemPackages lists %s but systemPackages.paths does not include /usr/share/icu.\n  The package's data file would be installed where Moodle never sees it, so intl keeps the image's English-only data and nothing reports it, even with required=true.\n  Add /usr/share/icu to systemPackages.paths." ($pkg | toString)) }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/* Validate Install Arguments */}}
