@@ -219,7 +219,9 @@ spec:
             {{- range $key := $sharedKeys }}
             - name: {{ index $volNames $key }}
               mountPath: /shared/{{ $key }}
-              subPath: {{ (index $persistence $key).subPath }}
+              {{- with (index $persistence $key).subPath }}
+              subPath: {{ . }}
+              {{- end }}
             {{- end }}
         {{- end }}
         {{- if $caBundleMount }}

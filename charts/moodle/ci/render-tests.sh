@@ -111,6 +111,21 @@ rejects "shared claim without subPaths fails" "sets no subPath" --set persistenc
 rejects "shared claim with one key without a subPath fails" "sets no subPath" --set persistence.moodle.enabled=true \
   --set persistence.moodle.type=persistentVolumeClaim --set persistence.moodle.existingClaim=shared \
   --set persistence.moodledata.type=persistentVolumeClaim --set persistence.moodledata.existingClaim=shared --set persistence.moodledata.subPath=data "${NOCREATE[@]}"
+out=$(render --set persistence.moodle.enabled=true --set persistence.moodle.type=persistentVolumeClaim --set persistence.moodle.existingClaim=shared --set persistence.moodle.subPath=html \
+  --set persistence.moodledata.type=persistentVolumeClaim --set persistence.moodledata.existingClaim=shared "${NOCREATE[@]}")
+[ $? -eq 0 ] && [ "$(count 'persistentVolumeClaim:' "$out")" = 1 ] && grep -q 'chown 65534:65534 /shared/moodledata' <<<"$out" \
+  && python3 -c '
+import yaml,sys
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get("kind")=="Deployment"][0]["spec"]["template"]["spec"]
+m=[m for c in d["containers"] for m in c["volumeMounts"] if m["mountPath"]=="/var/www/moodledata"]
+sys.exit(0 if m and "subPath" not in m[0] else 1)' <<<"$out"
+check "0.4.1 layout: moodledata at the claim root with moodle on a subPath renders" $?
+rejects "moodle at the claim root says to move existing files" "must be moved into the new subPath" --set persistence.moodle.enabled=true \
+  --set persistence.moodle.type=persistentVolumeClaim --set persistence.moodle.existingClaim=shared \
+  --set persistence.moodledata.type=persistentVolumeClaim --set persistence.moodledata.existingClaim=shared --set persistence.moodledata.subPath=data "${NOCREATE[@]}"
+rejects "two keys at the claim root fail" "same as, or inside" --set persistence.moodledata.type=persistentVolumeClaim --set persistence.moodledata.existingClaim=shared \
+  --set persistence.plugincache.enabled=true --set persistence.plugincache.type=persistentVolumeClaim --set persistence.plugincache.existingClaim=shared \
+  "${NOCREATE[@]}" --set persistence.plugincache.size=null --set persistence.plugincache.storageClass=null
 rejects "shared claim with nested subPaths fails" "same as, or inside" --set persistence.moodle.enabled=true \
   --set persistence.moodle.type=persistentVolumeClaim --set persistence.moodle.existingClaim=shared --set persistence.moodle.subPath=data/html \
   --set persistence.moodledata.type=persistentVolumeClaim --set persistence.moodledata.existingClaim=shared --set persistence.moodledata.subPath=data "${NOCREATE[@]}"
