@@ -96,7 +96,7 @@ postgresql:
   persistence:
     size: "1Gi"
     storageClass: null
-  # PostgreSQL max_connections. Unset uses PostgreSQL's default of 100,
+  # PostgreSQL max_connections, 10 to 262143. Unset uses PostgreSQL's default of 100,
   # which is low for the Crucible apps, Keycloak and Moodle on one server.
   maxConnections: null
   # Any other PostgreSQL setting, e.g. shared_buffers: "256MB"

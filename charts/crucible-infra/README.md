@@ -129,7 +129,7 @@ This chart deploys PostgreSQL using the [CloudNativePG](https://cloudnative-pg.i
 | `postgresql.instances` | Number of PostgreSQL instances | `1` |
 | `postgresql.persistence.size` | Size of database storage | `1Gi` |
 | `postgresql.persistence.storageClass` | Storage class for database volumes | `null` |
-| `postgresql.maxConnections` | PostgreSQL `max_connections`; unset uses PostgreSQL's default of 100. Overrides `max_connections` in `postgresql.parameters`. Changing it restarts PostgreSQL | `null` |
+| `postgresql.maxConnections` | PostgreSQL `max_connections`; unset uses PostgreSQL's default of 100; otherwise 10 to 262143. Overrides `max_connections` in `postgresql.parameters`. Changing it restarts PostgreSQL | `null` |
 | `postgresql.parameters` | Map of any other PostgreSQL settings | `{}` |
 | `postgresql.pooler.enabled` | Run a PgBouncer pooler in front of PostgreSQL | `false` |
 | `postgresql.pooler.instances` | Number of PgBouncer pods | `1` |
