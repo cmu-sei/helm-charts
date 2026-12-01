@@ -96,6 +96,23 @@ postgresql:
   persistence:
     size: "1Gi"
     storageClass: null
+  # PostgreSQL max_connections. Unset uses PostgreSQL's default of 100,
+  # which is low for the Crucible apps, Keycloak and Moodle on one server.
+  maxConnections: null
+  # Any other PostgreSQL setting, e.g. shared_buffers: "256MB"
+  parameters: {}
+  # PgBouncer connection pooler (CloudNativePG Pooler). Apps connect to the
+  # <release>-postgresql-pooler service instead of <release>-postgresql-rw and
+  # share a small number of server connections.
+  pooler:
+    enabled: false
+    instances: 1
+    # transaction lets many app connections share few server connections
+    poolMode: transaction
+    # PgBouncer settings
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "20"
   # Default values create databases / users for all crucible apps
   # Override this if less apps are being deployed
   databases:

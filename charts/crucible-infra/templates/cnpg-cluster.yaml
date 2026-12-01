@@ -12,6 +12,16 @@ spec:
     {{- if .Values.postgresql.persistence.storageClass }}
     storageClass: {{ .Values.postgresql.persistence.storageClass }}
     {{- end }}
+  {{- if or .Values.postgresql.maxConnections .Values.postgresql.parameters }}
+  postgresql:
+    parameters:
+      {{- if .Values.postgresql.maxConnections }}
+      max_connections: {{ .Values.postgresql.maxConnections | quote }}
+      {{- end }}
+      {{- range $key, $value := .Values.postgresql.parameters }}
+      {{ $key }}: {{ $value | quote }}
+      {{- end }}
+  {{- end }}
   superuserSecret:
     name: {{ .Release.Name }}-postgresql
   bootstrap:
@@ -40,4 +50,26 @@ spec:
           name: {{ $.Release.Name }}-db-{{ .name | replace "_" "-" }}
       {{- end }}
       {{- end }}
+{{- end }}
+{{- if .Values.postgresql.pooler.enabled }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: {{ .Release.Name }}-postgresql-pooler
+  labels:
+    {{- include "crucible-infra.labels" . | nindent 4 }}
+spec:
+  cluster:
+    name: {{ .Release.Name }}-postgresql
+  instances: {{ .Values.postgresql.pooler.instances | default 1 }}
+  type: rw
+  pgbouncer:
+    poolMode: {{ .Values.postgresql.pooler.poolMode | default "transaction" }}
+    {{- with .Values.postgresql.pooler.parameters }}
+    parameters:
+      {{- range $key, $value := . }}
+      {{ $key }}: {{ $value | quote }}
+      {{- end }}
+    {{- end }}
 {{- end }}
