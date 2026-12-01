@@ -14,7 +14,7 @@ spec:
     {{- end }}
   {{- $parameters := deepCopy (.Values.postgresql.parameters | default dict) }}
   {{- if .Values.postgresql.maxConnections }}
-  {{- $_ := set $parameters "max_connections" (toString .Values.postgresql.maxConnections) }}
+  {{- $_ := set $parameters "max_connections" (printf "%d" (int64 .Values.postgresql.maxConnections)) }}
   {{- end }}
   {{- if $parameters }}
   postgresql:

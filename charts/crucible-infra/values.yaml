@@ -112,7 +112,7 @@ postgresql:
     # PgBouncer settings
     parameters:
       max_client_conn: "1000"
-      default_pool_size: "20"
+      default_pool_size: "5"
   # Default values create databases / users for all crucible apps
   # Override this if less apps are being deployed
   databases:

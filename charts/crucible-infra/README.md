@@ -134,7 +134,7 @@ This chart deploys PostgreSQL using the [CloudNativePG](https://cloudnative-pg.i
 | `postgresql.pooler.enabled` | Run a PgBouncer pooler in front of PostgreSQL | `false` |
 | `postgresql.pooler.instances` | Number of PgBouncer pods | `1` |
 | `postgresql.pooler.poolMode` | PgBouncer pool mode (`transaction` or `session`) | `transaction` |
-| `postgresql.pooler.parameters` | PgBouncer settings. `default_pool_size` applies to each database and user pair, so with N databases the pooler can open up to N × `default_pool_size` server connections | `max_client_conn: "1000"`, `default_pool_size: "20"` |
+| `postgresql.pooler.parameters` | PgBouncer settings. `default_pool_size` applies to each database and user pair on each PgBouncer pod, so the pooler can open up to `instances` × databases × `default_pool_size` server connections | `max_client_conn: "1000"`, `default_pool_size: "5"` |
 | `postgresql.databases` | List of databases and users to create | See [Database Provisioning](#database-provisioning) |
 
 **Password Management**: The PostgreSQL superuser password is automatically generated on first install and persisted using the `helm.sh/resource-policy: keep` annotation. The password will be maintained across chart upgrades. Additionally, each database user gets its own secret. To retrieve the superuser password:
@@ -157,6 +157,8 @@ All Crucible APIs, Keycloak and Moodle share this one server, and PostgreSQL's d
 
 - `postgresql.maxConnections` raises the server limit.
 - `postgresql.pooler.enabled: true` adds a [PgBouncer](https://www.pgbouncer.org/) pooler managed by CloudNativePG (see [CNPG connection pooling](https://cloudnative-pg.io/docs/current/connection_pooling)). Many app connections share a few server connections, so a burst from one app no longer uses up slots the others need.
+
+Keep `maxConnections` above `instances` × databases × `default_pool_size` plus what direct clients (Keycloak, Moodle, pgAdmin) use. With the defaults and 13 databases that is 65 plus direct clients, which fits PostgreSQL's default of 100.
 
 The pooler is reachable at `<release>-postgresql-pooler` (for example `crucible-infra-postgresql-pooler`) on port 5432, with the same per-database users and passwords. To use it, set an app's `database.host` in `crucible-apps` to that service name.
 
