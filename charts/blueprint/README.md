@@ -95,6 +95,7 @@ Blueprint API supports sending xAPI statements to a Learning Record Store (LRS) 
 | `XApiOptions__RetentionDays` | Number of days to retain processed xAPI records | `7` |
 | `XApiOptions__ProcessingTimeoutMinutes` | Timeout in minutes for xAPI statement processing | `10` |
 | `XApiOptions__ProcessingDelaySeconds` | Delay in seconds between xAPI processing cycles | `30` |
+| `XApiOptions__MaxStatementsPerRegistration` | Most LRS statements the Assessor View reads per registration; paging stops there with a warning | `5000` |
 
 ### Caster Integration
 
@@ -109,6 +110,12 @@ Blueprint can deploy infrastructure for an event through Caster. The URLs defaul
 | `ClientSettings__CasterPlanMaxWaitMinutes` | Minutes to wait for a Caster plan to finish | `15` |
 | `ClientSettings__CasterApplyMaxWaitMinutes` | Minutes to wait for a Caster apply to finish | `120` |
 | `ClientSettings__CasterDestroyMaxWaitMinutes` | Minutes to wait for a Caster destroy to finish | `60` |
+
+### Steamfitter Integration
+
+| Setting | Description | Default |
+|---------|-------------|---------|
+| `ClientSettings__SteamfitterStartCheckSeconds` | Seconds between checks for pushed MSELs whose Steamfitter scenario is set to start at the MSEL start time | `30` |
 
 ### Claims Transformation
 
@@ -186,12 +193,15 @@ blueprint-api:
       nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
       nginx.ingress.kubernetes.io/use-regex: "true"
+      nginx.ingress.kubernetes.io/proxy-body-size: "256m"
     hosts:
       - host: blueprint.example.com
         paths:
           - path: /(api|swagger|hubs)
             pathType: ImplementationSpecific
 ```
+
+Blueprint.Api accepts MSEL uploads up to 100 MiB and technique release imports up to 256 MiB (from 1.10.0). ingress-nginx limits request bodies to 1m by default, so set `nginx.ingress.kubernetes.io/proxy-body-size` to allow them, as above.
 
 ### OpenTelemetry
 
