@@ -14,7 +14,14 @@ spec:
     {{- end }}
   {{- $parameters := deepCopy (.Values.postgresql.parameters | default dict) }}
   {{- if .Values.postgresql.maxConnections }}
-  {{- $_ := set $parameters "max_connections" (printf "%d" (int64 .Values.postgresql.maxConnections)) }}
+  {{- $maxConnections := .Values.postgresql.maxConnections }}
+  {{- if kindIs "float64" $maxConnections }}
+  {{- $maxConnections = printf "%.0f" $maxConnections }}
+  {{- end }}
+  {{- if not (regexMatch "^[0-9]+$" (toString $maxConnections)) }}
+  {{- fail "postgresql.maxConnections must be a whole number" }}
+  {{- end }}
+  {{- $_ := set $parameters "max_connections" (toString $maxConnections) }}
   {{- end }}
   {{- if $parameters }}
   postgresql:
