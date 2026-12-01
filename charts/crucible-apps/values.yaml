@@ -13,6 +13,38 @@ global:
     className: ""
     # Common annotations applied to all ingress resources (optional)
     annotations: {}
+  # Database connections for the Crucible APIs. Applies to every connection
+  # string this chart builds from an <app>.<app>-api.database block below
+  # (Keycloak and Moodle are configured separately). A full connection string
+  # set in an app's env instead (ConnectionStrings__PostgreSQL, or
+  # Database__ConnectionString for Gameboard and TopoMojo) is used as given.
+  #
+  # Each app's connection string gets, in order of precedence (later wins):
+  #   1. Application Name=<app>-api (labels its connections in pg_stat_activity)
+  #   2. global.database.connectionParameters
+  #   3. Maximum Pool Size=<app>.<app>-api.database.maxPoolSize, unless ""
+  #   4. <app>.<app>-api.database.connectionParameters
+  # Set a key to "" in a later layer to drop it and use the Npgsql default.
+  #
+  # Pool sizing: Maximum Pool Size is a ceiling, not a reservation. Npgsql
+  # opens connections only as they are needed (up to 100 per pod by default),
+  # so the chart leaves it unset. To keep the APIs from using up the server's
+  # connections, raise postgresql.maxConnections and, if needed, turn on
+  # postgresql.pooler (PgBouncer) in the crucible-infra chart, then set each
+  # app's database.host to the pooler service. To cap one app, set its
+  # maxPoolSize.
+  # A Maximum Pool Size in connectionParameters below applies only to apps
+  # whose maxPoolSize is ""; to cap an app, set its maxPoolSize.
+  database:
+    # Npgsql connection-string parameters added to every app connection string.
+    # Keys are Npgsql keywords: https://www.npgsql.org/doc/connection-string-parameters.html
+    connectionParameters:
+      # Close pooled connections idle for this many seconds (Npgsql default:
+      # 300), so connections opened for a burst go back to the server quickly
+      Connection Idle Lifetime: 60
+      # Seconds to wait for a connection, including waiting for a free one in
+      # the app's pool (Npgsql default: 15), so a burst queues instead of failing
+      Timeout: 30
 
 # Deploy Keycloak IdP (via Keycloak Operator)
 # https://www.keycloak.org/operator/installation
@@ -91,6 +123,13 @@ alloy:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     # This secret contains the postgres connection string and OAuth credentials
     existingSecret: "{{ .Release.Name }}-alloy-api-custom"
     # Values placed into the {{ .Release.Name }}-alloy-api-custom secret
@@ -192,6 +231,13 @@ blueprint:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-blueprint-api-custom"
     # Values placed into the {{ .Release.Name }}-blueprint-api-custom secret
     resourceOwnerAuthorization:
@@ -309,6 +355,13 @@ caster:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-caster-api-custom"
     # Values placed into the {{ .Release.Name }}-caster-api-custom secret
     client:
@@ -408,6 +461,13 @@ cite:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-cite-api-custom"
     env:
       PathBase: /cite
@@ -494,6 +554,13 @@ gallery:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-gallery-api-custom"
     env:
       PathBase: /gallery
@@ -582,6 +649,13 @@ gameboard:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-gameboard-api-custom"
     # IMPORTANT: Configure the game engine (TopoMojo) client secret
     # This should come from an external secret store in production
@@ -683,6 +757,13 @@ player:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-player-api-custom"
     env:
       PathBase: /player
@@ -775,6 +856,21 @@ player:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
+      # VM usage logging (VmUsageLogging__PostgreSQL) connects to its own
+      # database (player_vm_logging) with the server and credentials above, in
+      # a separate pool. It takes global.database.connectionParameters and the
+      # keys below, not the vm-api connectionParameters above. Its default
+      # Application Name is vm-api-usage-logging.
+      usageLogging:
+        maxPoolSize: ""
+        connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-vm-api-custom"
     env:
       PathBase: /vm
@@ -909,6 +1005,13 @@ steamfitter:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-steamfitter-api-custom"
     # Values placed into the {{ .Release.Name }}-steamfitter-api-custom secret
     resourceOwnerAuthorization:
@@ -1010,6 +1113,13 @@ topomojo:
       usernameKey: "username"
       # Key in the secret containing the password
       passwordKey: "password"
+      # Most connections each pod opens to this database (Npgsql Maximum Pool
+      # Size). See global.database for sizing; "" uses the Npgsql default (100).
+      maxPoolSize: ""
+      # Npgsql connection-string parameters for this app only. Each key replaces
+      # the same key from maxPoolSize, global.database.connectionParameters, or
+      # the default Application Name; set a key to "" to drop it.
+      connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-topomojo-api-custom"
     env:
       PathBase: /topomojo
