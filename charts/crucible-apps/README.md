@@ -325,10 +325,6 @@ helm install crucible-apps sei/crucible-apps -f my-values.yaml
 - An ingress controller (nginx, traefik, etc.)
 - Persistent storage (StorageClass for PVCs)
 
-## Upgrading to chart 0.4.0
-
-Chart 0.4.0 caps each Crucible API's database connection pool (see [Database Connection Parameters](#database-connection-parameters)). Before, each pod could open up to Npgsql's default of 100 connections; now each opens 5 to 12. If you already raised PostgreSQL's `max_connections` to handle a busy deployment (for example, a large Gameboard, TopoMojo, or Caster site), set `<app>.<app>-api.database.maxPoolSize` for those apps before upgrading. A pool that is too small shows up in the app's logs as `The connection pool has been exhausted` once a request has waited the 30-second `Timeout` for a connection.
-
 ## Configuration
 
 ### Global Settings
@@ -445,17 +441,17 @@ kubectl create secret generic postgres-credentials \
 
 The chart builds each Crucible API's PostgreSQL connection string from its `<app>.<app>-api.database` values and adds [Npgsql connection-string parameters](https://www.npgsql.org/doc/connection-string-parameters.html) so the APIs share one PostgreSQL server safely:
 
-- `Maximum Pool Size` caps the connections each pod opens. The Npgsql default is 100 per pod, so with no cap the APIs together can open far more connections than PostgreSQL allows, and requests fail with `53300: remaining connection slots are reserved`.
+- `Maximum Pool Size` is a ceiling on the connections each pod opens, not a reservation, so the chart leaves it unset (the Npgsql default is 100 per pod). Set `maxPoolSize` for an app only to cap it.
 - `Connection Idle Lifetime=60` closes pooled connections idle for 60 seconds (the Npgsql default is 300), so connections opened for a burst go back to the server quickly.
-- `Timeout=30` waits up to 30 seconds for a connection, including for a free one in a full pool (the Npgsql default is 15), so a burst queues in the app instead of failing.
+- `Timeout=30` waits up to 30 seconds for a connection, including for a free one in a full pool (the Npgsql default is 15), so a burst waits in the app instead of failing.
 - `Application Name=<app>-api` labels each app's connections in `pg_stat_activity`.
 
 | Parameter                                                  | Description                                                             | Default                                                                                                                            |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `global.database.connectionParameters`                     | Npgsql parameters added to every app connection string                  | `{"Connection Idle Lifetime": 60, "Timeout": 30}`                                                                                  |
-| `<app>.<app>-api.database.maxPoolSize`                     | `Maximum Pool Size` for the app. `""` uses the Npgsql default (100)     | `12` for CITE, Gallery, and Player API; `8` for VM API, Blueprint, and Gameboard; `5` for Alloy, Caster, Steamfitter, and TopoMojo |
+| `<app>.<app>-api.database.maxPoolSize`                     | `Maximum Pool Size` for the app. `""` uses the Npgsql default (100)     | `""`                                                                                                                                |
 | `<app>.<app>-api.database.connectionParameters`            | Npgsql parameters for the app only                                      | `{}`                                                                                                                               |
-| `player.vm-api.database.usageLogging.maxPoolSize`          | `Maximum Pool Size` for VM usage logging (`VmUsageLogging__PostgreSQL`) | `3`                                                                                                                                |
+| `player.vm-api.database.usageLogging.maxPoolSize`          | `Maximum Pool Size` for VM usage logging (`VmUsageLogging__PostgreSQL`) | `\"\"` |
 | `player.vm-api.database.usageLogging.connectionParameters` | Npgsql parameters for VM usage logging only                             | `{}`                                                                                                                               |
 
 Parameters are layered, and a later layer replaces the same key from an earlier one:
@@ -471,7 +467,7 @@ Keys are matched ignoring case and spaces, and common Npgsql synonyms count as t
 
 To supply a full connection string yourself, set it in the app's `env` (`ConnectionStrings__PostgreSQL`, `Database__ConnectionString` for Gameboard and TopoMojo, or `VmUsageLogging__PostgreSQL` for VM usage logging). The chart then leaves that key out of the `<release>-<app>-api-custom` secret, so your string reaches the app as given, with none of the parameters above added. Include `Maximum Pool Size` and the other parameters in it yourself.
 
-The defaults fit a stock PostgreSQL (`max_connections` 100): with one replica of each app, the pools can grow to 83 connections in all. Keep the sum of `maxPoolSize` × replicas, plus Keycloak's and Moodle's connections, below the server's `max_connections`. Keycloak's own connection pool can grow to 100 by default (`db-pool-max-size`), so size it too. For a big deployment, raise `max_connections` on the server, then raise `maxPoolSize` for the busy apps. The [crucible-infra](../crucible-infra) chart's CNPG cluster runs with PostgreSQL's default `max_connections` of 100 and has no setting to change it yet.
+With no cap, many APIs on one PostgreSQL server can use up its connections, and requests then fail with `53300: remaining connection slots are reserved`. Fixed per-app caps only move the failure into the busiest app, so fix it at the server instead. The [crucible-infra](../crucible-infra) chart can raise `max_connections` (`postgresql.maxConnections`) and run a PgBouncer pooler (`postgresql.pooler.enabled`); then set an app's `database.host` to the pooler service. Keep Keycloak and Moodle on the direct `-rw` service. Keycloak's own connection pool can grow to 100 by default (`db-pool-max-size`), so size it too.
 
 ```yaml
 global:
@@ -482,7 +478,7 @@ global:
 cite:
   cite-api:
     database:
-      maxPoolSize: 16 # up from 12: 87 connections in all, still under 100
+      maxPoolSize: 20 # cap this app at 20 connections per pod
       connectionParameters:
         SSL Mode: Require # replaces the built-in SSL Mode=Prefer
         Connection Idle Lifetime: "" # back to the Npgsql default (300)

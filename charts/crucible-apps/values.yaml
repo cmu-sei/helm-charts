@@ -26,21 +26,15 @@ global:
   #   4. <app>.<app>-api.database.connectionParameters
   # Set a key to "" in a later layer to drop it and use the Npgsql default.
   #
-  # Pool sizing: Npgsql opens up to Maximum Pool Size connections per pod
-  # (default 100), so without a cap the APIs together can ask for far more
-  # connections than PostgreSQL allows, and requests then fail with "53300:
-  # remaining connection slots are reserved". The defaults fit a stock
-  # PostgreSQL (max_connections 100): CITE, Gallery, and Player 12 per pod;
-  # VM API, Blueprint, and Gameboard 8; Alloy, Caster, Steamfitter, and
-  # TopoMojo 5; VM usage logging 3. That is 83 in all with one replica each.
-  # Keep the sum of maxPoolSize x replicas, plus Keycloak's and Moodle's
-  # connections, below the server's max_connections. Keycloak's own pool can
-  # grow to 100 by default (db-pool-max-size), so size it too. For a big
-  # deployment, raise max_connections on the server and then raise the busy
-  # apps' maxPoolSize. The crucible-infra chart's CNPG cluster runs with
-  # PostgreSQL's default of 100 and has no max_connections setting yet.
+  # Pool sizing: Maximum Pool Size is a ceiling, not a reservation. Npgsql
+  # opens connections only as they are needed (up to 100 per pod by default),
+  # so the chart leaves it unset. To keep the APIs from using up the server's
+  # connections, raise postgresql.maxConnections and, if needed, turn on
+  # postgresql.pooler (PgBouncer) in the crucible-infra chart, then set each
+  # app's database.host to the pooler service. To cap one app, set its
+  # maxPoolSize.
   # A Maximum Pool Size in connectionParameters below applies only to apps
-  # whose maxPoolSize is ""; to resize an app, set its maxPoolSize.
+  # whose maxPoolSize is ""; to cap an app, set its maxPoolSize.
   database:
     # Npgsql connection-string parameters added to every app connection string.
     # Keys are Npgsql keywords: https://www.npgsql.org/doc/connection-string-parameters.html
@@ -131,7 +125,7 @@ alloy:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 5
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -239,7 +233,7 @@ blueprint:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 8
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -363,7 +357,7 @@ caster:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 5
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -469,7 +463,7 @@ cite:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 12
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -562,7 +556,7 @@ gallery:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 12
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -657,7 +651,7 @@ gameboard:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 8
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -765,7 +759,7 @@ player:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 12
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -864,7 +858,7 @@ player:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 8
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -875,7 +869,7 @@ player:
       # keys below, not the vm-api connectionParameters above. Its default
       # Application Name is vm-api-usage-logging.
       usageLogging:
-        maxPoolSize: 3
+        maxPoolSize: ""
         connectionParameters: {}
     existingSecret: "{{ .Release.Name }}-vm-api-custom"
     env:
@@ -1013,7 +1007,7 @@ steamfitter:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 5
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
@@ -1121,7 +1115,7 @@ topomojo:
       passwordKey: "password"
       # Most connections each pod opens to this database (Npgsql Maximum Pool
       # Size). See global.database for sizing; "" uses the Npgsql default (100).
-      maxPoolSize: 5
+      maxPoolSize: ""
       # Npgsql connection-string parameters for this app only. Each key replaces
       # the same key from maxPoolSize, global.database.connectionParameters, or
       # the default Application Name; set a key to "" to drop it.
