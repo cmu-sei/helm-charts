@@ -451,7 +451,7 @@ The chart builds each Crucible API's PostgreSQL connection string from its `<app
 | `global.database.connectionParameters`                     | Npgsql parameters added to every app connection string                  | `{"Connection Idle Lifetime": 60, "Timeout": 30}`                                                                                  |
 | `<app>.<app>-api.database.maxPoolSize`                     | `Maximum Pool Size` for the app. `""` uses the Npgsql default (100)     | `""`                                                                                                                                |
 | `<app>.<app>-api.database.connectionParameters`            | Npgsql parameters for the app only                                      | `{}`                                                                                                                               |
-| `player.vm-api.database.usageLogging.maxPoolSize`          | `Maximum Pool Size` for VM usage logging (`VmUsageLogging__PostgreSQL`) | `\"\"` |
+| `player.vm-api.database.usageLogging.maxPoolSize`          | `Maximum Pool Size` for VM usage logging (`VmUsageLogging__PostgreSQL`) | `""` |
 | `player.vm-api.database.usageLogging.connectionParameters` | Npgsql parameters for VM usage logging only                             | `{}`                                                                                                                               |
 
 Parameters are layered, and a later layer replaces the same key from an earlier one:
