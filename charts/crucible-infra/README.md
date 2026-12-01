@@ -129,12 +129,12 @@ This chart deploys PostgreSQL using the [CloudNativePG](https://cloudnative-pg.i
 | `postgresql.instances` | Number of PostgreSQL instances | `1` |
 | `postgresql.persistence.size` | Size of database storage | `1Gi` |
 | `postgresql.persistence.storageClass` | Storage class for database volumes | `null` |
-| `postgresql.maxConnections` | PostgreSQL `max_connections`; unset uses PostgreSQL's default of 100 | `null` |
+| `postgresql.maxConnections` | PostgreSQL `max_connections`; unset uses PostgreSQL's default of 100. Overrides `max_connections` in `postgresql.parameters`. Changing it restarts PostgreSQL | `null` |
 | `postgresql.parameters` | Map of any other PostgreSQL settings | `{}` |
 | `postgresql.pooler.enabled` | Run a PgBouncer pooler in front of PostgreSQL | `false` |
 | `postgresql.pooler.instances` | Number of PgBouncer pods | `1` |
 | `postgresql.pooler.poolMode` | PgBouncer pool mode (`transaction` or `session`) | `transaction` |
-| `postgresql.pooler.parameters` | PgBouncer settings | `max_client_conn: "1000"`, `default_pool_size: "20"` |
+| `postgresql.pooler.parameters` | PgBouncer settings. `default_pool_size` applies to each database and user pair, so with N databases the pooler can open up to N × `default_pool_size` server connections | `max_client_conn: "1000"`, `default_pool_size: "20"` |
 | `postgresql.databases` | List of databases and users to create | See [Database Provisioning](#database-provisioning) |
 
 **Password Management**: The PostgreSQL superuser password is automatically generated on first install and persisted using the `helm.sh/resource-policy: keep` annotation. The password will be maintained across chart upgrades. Additionally, each database user gets its own secret. To retrieve the superuser password:

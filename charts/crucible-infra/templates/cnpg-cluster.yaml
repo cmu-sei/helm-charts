@@ -12,13 +12,14 @@ spec:
     {{- if .Values.postgresql.persistence.storageClass }}
     storageClass: {{ .Values.postgresql.persistence.storageClass }}
     {{- end }}
-  {{- if or .Values.postgresql.maxConnections .Values.postgresql.parameters }}
+  {{- $parameters := deepCopy (.Values.postgresql.parameters | default dict) }}
+  {{- if .Values.postgresql.maxConnections }}
+  {{- $_ := set $parameters "max_connections" (toString .Values.postgresql.maxConnections) }}
+  {{- end }}
+  {{- if $parameters }}
   postgresql:
     parameters:
-      {{- if .Values.postgresql.maxConnections }}
-      max_connections: {{ .Values.postgresql.maxConnections | quote }}
-      {{- end }}
-      {{- range $key, $value := .Values.postgresql.parameters }}
+      {{- range $key, $value := $parameters }}
       {{ $key }}: {{ $value | quote }}
       {{- end }}
   {{- end }}
@@ -50,7 +51,6 @@ spec:
           name: {{ $.Release.Name }}-db-{{ .name | replace "_" "-" }}
       {{- end }}
       {{- end }}
-{{- end }}
 {{- if .Values.postgresql.pooler.enabled }}
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -72,4 +72,5 @@ spec:
       {{ $key }}: {{ $value | quote }}
       {{- end }}
     {{- end }}
+{{- end }}
 {{- end }}
