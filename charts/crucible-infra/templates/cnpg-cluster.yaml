@@ -13,19 +13,19 @@ spec:
     storageClass: {{ .Values.postgresql.persistence.storageClass }}
     {{- end }}
   {{- $parameters := deepCopy (.Values.postgresql.parameters | default dict) }}
-  {{- if .Values.postgresql.maxConnections }}
   {{- $maxConnections := .Values.postgresql.maxConnections }}
+  {{- if not (or (kindIs "invalid" $maxConnections) (eq (toString $maxConnections) "")) }}
   {{- if kindIs "float64" $maxConnections }}
   {{- if ne $maxConnections (floor $maxConnections) }}
   {{- fail "postgresql.maxConnections must be a whole number" }}
   {{- end }}
   {{- $maxConnections = printf "%.0f" $maxConnections }}
   {{- end }}
-  {{- if not (regexMatch "^[0-9]+$" (toString $maxConnections)) }}
-  {{- fail "postgresql.maxConnections must be a whole number" }}
+  {{- if not (regexMatch "^[1-9][0-9]*$" (toString $maxConnections)) }}
+  {{- fail "postgresql.maxConnections must be a whole number without leading zeros" }}
   {{- end }}
-  {{- if lt (atoi (toString $maxConnections)) 10 }}
-  {{- fail "postgresql.maxConnections must be at least 10" }}
+  {{- if or (gt (len (toString $maxConnections)) 6) (lt (atoi (toString $maxConnections)) 10) (gt (atoi (toString $maxConnections)) 262143) }}
+  {{- fail "postgresql.maxConnections must be between 10 and 262143" }}
   {{- end }}
   {{- $_ := set $parameters "max_connections" (toString $maxConnections) }}
   {{- end }}
