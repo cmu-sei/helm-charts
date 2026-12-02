@@ -243,6 +243,9 @@ env:
   # Core__LaunchUrl: /lp
   # Core__DocPath: wwwroot/docs
   # Core__AllowUnprivilegedVmReconfigure: false
+  ## Show admins the Disks tab, which lists the disks (vSphere) or template VMs (Proxmox) a
+  ## template can deploy from. On vSphere it searches the whole DiskStore datastore.
+  # Core__EnableTemplateSources: false
 
   # Pod__HypervisorType: Vsphere
   # Pod__Url: ""
