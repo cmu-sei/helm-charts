@@ -502,7 +502,7 @@ Use `settingsYaml` to configure settings for the Angular UI application. Example
 | `oidc.scope` | The list of identity and API scopes requested during authentication. | `openid profile topomojo-api` |
 | `oidc.automaticSilentRenew` | Enables automatic background token refresh before expiration to maintain user sessions. | `true` |
 | `oidc.useLocalStorage` | Stores authentication tokens in localStorage instead of sessionStorage to persist login across browser sessions. | `true` |
-| `HeaderBarSettings.enabled` | Show or hide the classification banner. It shows only when `enabled` is `true` and `classification_text` or `message_text` is not empty | `false` |
+| `HeaderBarSettings.enabled` | Show or hide the classification banner. It shows only when `enabled` is `true`, `classification_text` or `message_text` is not empty, and TopoMojo is not framed by another page | `false` |
 | `HeaderBarSettings.banner_background_color` | Background color of the banner (hex with alpha) | `#d40000ff` |
 | `HeaderBarSettings.classification_text` | Classification label displayed in the banner | `""` |
 | `HeaderBarSettings.classification_text_color` | Color of the classification label text | `#ffffff` |
