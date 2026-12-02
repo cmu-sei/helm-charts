@@ -244,6 +244,9 @@ topomojo-api:
     # Core__LaunchUrl: /lp
     # Core__DocPath: wwwroot/docs
     # Core__AllowUnprivilegedVmReconfigure: false
+    ## Show admins the Disks tab, which lists the disks (vSphere) or template VMs (Proxmox) a
+    ## template can deploy from. On vSphere it searches the whole DiskStore datastore.
+    # Core__EnableTemplateSources: false
 
     # Pod__HypervisorType: Vsphere
     # Pod__Url: ""
@@ -412,3 +415,12 @@ topomojo-ui:
     #   loadUserInfo: true
     #   automaticSilentRenew: true
     #   useLocalStorage: true
+    # HeaderBarSettings:
+    #   enabled: false
+    #   banner_background_color: "#d40000ff"
+    #   classification_text: ""
+    #   classification_text_color: "#ffffff"
+    #   classification_text_fontsize: "22"
+    #   message_text: ""
+    #   message_text_color: "#ffffff"
+    #   message_text_fontsize: "18"
