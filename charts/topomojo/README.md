@@ -502,14 +502,14 @@ Use `settingsYaml` to configure settings for the Angular UI application. Example
 | `oidc.scope` | The list of identity and API scopes requested during authentication. | `openid profile topomojo-api` |
 | `oidc.automaticSilentRenew` | Enables automatic background token refresh before expiration to maintain user sessions. | `true` |
 | `oidc.useLocalStorage` | Stores authentication tokens in localStorage instead of sessionStorage to persist login across browser sessions. | `true` |
-| `HeaderBarSettings.enabled` | Show or hide the classification banner | `false` |
-| `HeaderBarSettings.banner_background_color` | Background color of the banner (hex with alpha) | `#007a33ff` |
-| `HeaderBarSettings.classification_text` | Classification label displayed in the banner | `UNCLASSIFIED` |
+| `HeaderBarSettings.enabled` | Show or hide the classification banner. It shows only when `enabled` is `true` and `classification_text` or `message_text` is not empty | `false` |
+| `HeaderBarSettings.banner_background_color` | Background color of the banner (hex with alpha) | `#d40000ff` |
+| `HeaderBarSettings.classification_text` | Classification label displayed in the banner | `""` |
 | `HeaderBarSettings.classification_text_color` | Color of the classification label text | `#ffffff` |
-| `HeaderBarSettings.classification_text_fontsize` | Font size (px) of the classification label | `"14"` |
+| `HeaderBarSettings.classification_text_fontsize` | Font size (px) of the classification label | `"22"` |
 | `HeaderBarSettings.message_text` | Secondary message text displayed in the banner | `""` |
 | `HeaderBarSettings.message_text_color` | Color of the secondary message text | `#ffffff` |
-| `HeaderBarSettings.message_text_fontsize` | Font size (px) of the secondary message text | `"14"` |
+| `HeaderBarSettings.message_text_fontsize` | Font size (px) of the secondary message text | `"18"` |
 
 
 ### Ingress
