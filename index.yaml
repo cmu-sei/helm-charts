@@ -10035,6 +10035,26 @@ entries:
     version: 0.1.0
   topomojo:
   - apiVersion: v2
+    created: "2026-12-02T20:50:52.976146287Z"
+    dependencies:
+    - name: topomojo-api
+      repository: file://charts/topomojo-api
+      version: '*'
+    - name: topomojo-ui
+      repository: file://charts/topomojo-ui
+      version: '*'
+    description: TopoMojo is a simple lab builder and player.
+    digest: 808426e50b4eecb99078d35baecf40bc6457f2f085569a60c8c7ad30a584735f
+    home: https://cmu-sei.github.io/crucible/topomojo
+    name: topomojo
+    sources:
+    - https://github.com/cmu-sei/TopoMojo
+    - https://github.com/cmu-sei/TopoMojo-ui
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/topomojo-0.14.0/topomojo-0.14.0.tgz
+    version: 0.14.0
+  - apiVersion: v2
     created: "2026-11-25T19:02:58.566747411Z"
     dependencies:
     - name: topomojo-api
@@ -10956,4 +10976,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-01T18:28:44.585552555Z"
+generated: "2026-12-02T20:50:52.976850718Z"
