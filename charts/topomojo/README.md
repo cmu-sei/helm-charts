@@ -171,6 +171,7 @@ unset (the default is `false`) and behavior is unchanged.
 | `Core__DocPath` | Server-relative path where workspace document assets are served from | `wwwroot/docs` |
 | `Core__AllowUnprivilegedVmReconfigure` | Allow unprivileged users to set VM networks to reserved network segments | `false` |
 | `Core__AllowPrivilegedNetworkIsolationExemption` | On vSphere, let Builders connect a VM to any hypervisor network, not only the workspace's networks and the shared networks | `false` |
+| `Core__EnableTemplateSources` | Show admins the **Disks** tab, which lists the disks (vSphere) or template VMs (Proxmox) a template can deploy from. On vSphere it searches the whole disk store each time the tab loads. | `false` |
 
 #### Janitor Settings
 
@@ -501,6 +502,14 @@ Use `settingsYaml` to configure settings for the Angular UI application. Example
 | `oidc.scope` | The list of identity and API scopes requested during authentication. | `openid profile topomojo-api` |
 | `oidc.automaticSilentRenew` | Enables automatic background token refresh before expiration to maintain user sessions. | `true` |
 | `oidc.useLocalStorage` | Stores authentication tokens in localStorage instead of sessionStorage to persist login across browser sessions. | `true` |
+| `HeaderBarSettings.enabled` | Show or hide the classification banner | `false` |
+| `HeaderBarSettings.banner_background_color` | Background color of the banner (hex with alpha) | `#007a33ff` |
+| `HeaderBarSettings.classification_text` | Classification label displayed in the banner | `UNCLASSIFIED` |
+| `HeaderBarSettings.classification_text_color` | Color of the classification label text | `#ffffff` |
+| `HeaderBarSettings.classification_text_fontsize` | Font size (px) of the classification label | `"14"` |
+| `HeaderBarSettings.message_text` | Secondary message text displayed in the banner | `""` |
+| `HeaderBarSettings.message_text_color` | Color of the secondary message text | `#ffffff` |
+| `HeaderBarSettings.message_text_fontsize` | Font size (px) of the secondary message text | `"14"` |
 
 
 ### Ingress
