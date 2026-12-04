@@ -1,0 +1,220 @@
+# Default values for grayspace.
+# GraySpace runs as one container: nginx serves the UI and proxies to the control plane, which runs
+# one backend per deployment and the Terraform and Ansible jobs that build them on Proxmox.
+
+image:
+  repository: cmusei/grayspace
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+  # GraySpace doesn't call the Kubernetes API, so the pod gets no token by default
+  automountToken: false
+
+podAnnotations: {}
+
+# GraySpace runs as root in its container (nginx listens on port 80, and Terraform and Ansible keep
+# their SSH keys in /root/.ssh), so these can't make it non-root.
+podSecurityContext: {}
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations:
+    # The job log stream and the events websockets stay open for as long as a job runs.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
+  hosts:
+    - host: grayspace.example.com
+      paths:
+        - path: /
+          pathType: ImplementationSpecific
+  tls: []
+  #  - secretName: tls-secret-name
+  #    hosts:
+  #      - grayspace.example.com
+
+# How long a stopping pod has before it is killed. A Terraform or Ansible job still running then is
+# cut off, so stop the pod (helm upgrade, node drains) while no jobs run.
+terminationGracePeriodSeconds: 60
+
+resources: {}
+  # requests:
+  #   cpu: 500m
+  #   memory: 1Gi
+  # limits:
+  #   memory: 4Gi
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# The volume at /data: every deployment's Terraform state, SSH keys and router passwords, the
+# accounts and the platform connections. Back it up, and don't run without it.
+storage:
+  # A PersistentVolumeClaim to use instead of the chart's own
+  existing: ""
+  # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, which loses
+  # everything, deployed networks' state included, when the pod goes: only for trying the chart out.
+  size: 20Gi
+  mode: ReadWriteOnce
+  # The storage class; empty for the cluster's default
+  class: ""
+  # Keep the chart's claim when the release is uninstalled, so the state of networks still running
+  # on Proxmox isn't lost with it
+  keep: true
+
+# A ConfigMap of CA certificates (PEM, one or more per key) the server should trust, on top of the
+# image's: Proxmox's, Keycloak's or a proxy's, for Terraform, Ansible and the control plane. For
+# example crucible-infra's crucible-ca-cert.
+certificateMap: ""
+
+# A Secret whose keys are site settings, as env's (GRAYSPACE_API_TOKEN,
+# GRAYSPACE_OIDC_CLIENT_SECRET, ...), so that secrets needn't be in values. They override env's.
+existingSecret: ""
+
+# Variables for the container's own processes rather than the site file, e.g. the proxy it uses
+# itself (HTTP_PROXY, HTTPS_PROXY, NO_PROXY and their lowercase forms): Terraform fetching providers,
+# Ansible's downloads. Kubernetes env and envFrom entries.
+extraEnv: []
+extraEnvFrom: []
+
+# Connections to make on start, so admins needn't make them in Admin > Platform (GraySpace's
+# docs/deployments.md, Seeding connections). Each connection is made once; after that it is the
+# admins', and one they delete stays deleted.
+platformSeed:
+  # The connections, as in GraySpace's examples/platform-seed.yaml. Quote "off" (management_firewall).
+  connections: {}
+    # default_proxmox: lab
+    # proxmox:
+    #   - id: lab
+    #     name: Lab cluster
+    #     host: pve1.example.com
+    #     auth: token
+    #     ssh_username: root
+    #     nodes:
+    #       - name: pve1
+    #         blockstore: local-lvm
+    #         filestore: local
+    #         mgmt_bridge: vmbr0
+    #         vm_bridge: vmbr1
+    #     management_sources: [10.0.0.2]
+    #     # Where ghosts-client hosts may report: the GHOSTS API
+    #     ghosts_api: ["192.0.2.20:5000"]
+    # crucible:
+    #   - id: crucible
+    #     name: Crucible
+    #     auth_url: https://crucible.example.com/keycloak/realms/crucible/protocol/openid-connect/auth
+    #     token_url: https://crucible.example.com/keycloak/realms/crucible/protocol/openid-connect/token
+    #     client_id: grayspace-terraform
+    #     client_scopes: [vm-api, player-api]
+    #     username: grayspace-service
+    #     vm_api_url: https://crucible.example.com/vm/api
+    #     player_api_url: https://crucible.example.com/player/api
+    #     caster_api_url: https://crucible.example.com/caster/api
+    #     service_user_id: 00000000-0000-0000-0000-000000000000
+  # Their passwords and tokens by ID, as in GraySpace's examples/platform-seed-secrets.yaml
+  secrets: {}
+    # proxmox:
+    #   lab:
+    #     api_token: "terraform@pve!grayspace=00000000-0000-0000-0000-000000000000"
+    #     ssh_password: "..."
+    # crucible:
+    #   crucible:
+    #     password: "..."
+  # Or a Secret with a platform-seed.yaml key and, optionally, platform-seed-secrets.yaml, instead
+  # of connections and secrets
+  existingSecret: ""
+
+# The site settings (GraySpace's container/environment.template), written to the site environment
+# file every deployment's sources. Values are templated. A setting left out is unset; one set to ""
+# is set empty, which isn't always the same (TF_VAR_proxy). Quote numbers and booleans.
+env:
+  # The service token, for scripts, GHOSTS and the control plane's calls to its workers. Empty: the
+  # chart generates one and keeps it across upgrades (in its Secret, key api-token)
+  GRAYSPACE_API_TOKEN: ""
+  # The first admin account, made on first start; its one-time password is in the pod's log
+  GRAYSPACE_BOOTSTRAP_ADMIN: admin
+
+  # The address people open GraySpace at (scheme, host and port). Keycloak sign-in needs it
+  # GRAYSPACE_PUBLIC_URL: "https://grayspace.example.com"
+  # Other browser origins allowed to call the API, comma-separated (e.g. the GHOSTS UI)
+  # GRAYSPACE_CORS_ORIGINS: ""
+  # The header's app switcher, in order; apps without a Url aren't shown
+  # GRAYSPACE_APPS: '[{"Id":"grayspace","Name":"GraySpace"},{"Id":"ghosts","Name":"GHOSTS","Url":"https://ghosts.example.com"}]'
+
+  # Sign-in sources (local, oidc: Keycloak, comma-separated) and how long a session lasts unused, in seconds
+  # GRAYSPACE_AUTH_PROVIDERS: "local,oidc"
+  # GRAYSPACE_SESSION_TTL: "43200"
+
+  # Keycloak (GraySpace's docs/deployments.md, Keycloak)
+  # GRAYSPACE_OIDC_AUTHORITY: "https://keycloak.example.com/realms/crucible"
+  # GRAYSPACE_OIDC_CLIENT_ID: "grayspace.ui"
+  # GRAYSPACE_OIDC_SWAGGER_CLIENT_ID: "grayspace.api"
+  # GRAYSPACE_OIDC_AUDIENCE: "grayspace"
+  # Only for a confidential client; better in existingSecret
+  # GRAYSPACE_OIDC_CLIENT_SECRET: ""
+  # GRAYSPACE_OIDC_SCOPES: "openid profile email"
+  # Keycloak roles to GraySpace roles (admin, builder, user); the highest wins, else the default
+  # GRAYSPACE_OIDC_ROLE_MAP: "Administrator=admin,Content Developer=builder"
+  # GRAYSPACE_OIDC_DEFAULT_ROLE: "user"
+  # GRAYSPACE_OIDC_USERNAME_CLAIM: "preferred_username"
+  # GRAYSPACE_OIDC_ROLES_CLAIM: "realm_access.roles"
+  # A first Keycloak sign-in takes over the local account of the same name (and its deployments)
+  # GRAYSPACE_OIDC_ADOPT_LOCAL: "false"
+  # Keycloak's endpoints when browsers reach it at another address than the server does
+  # GRAYSPACE_OIDC_AUTHORIZATION_URL: ""
+  # GRAYSPACE_OIDC_TOKEN_URL: ""
+  # GRAYSPACE_OIDC_END_SESSION_URL: ""
+
+  # Defaults for every deployment
+  # The proxy guests install packages through. Left out: the container's own (extraEnv); "": none
+  # TF_VAR_proxy: "http://proxy.example.com:80"
+  # TF_VAR_no_proxy: "localhost,127.0.0.1,.example.com"
+  # Where the GraySpace Alpine image comes from, and who fetches it ("download": the Proxmox node,
+  # or "upload": the server, which then uploads it to the node)
+  # TF_VAR_alpine_image_url: ""
+  # TF_VAR_alpine_image_transfer: "download"
+
+probes:
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  # The first start, and one after an upgrade, refresh every deployment's work tree from the image
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 60
+    successThreshold: 1

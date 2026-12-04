@@ -1,0 +1,5 @@
+# The seed and the volume from existing objects, no seed in values
+storage:
+  existing: grayspace-data
+platformSeed:
+  existingSecret: grayspace-seed

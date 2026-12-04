@@ -1,0 +1,142 @@
+{{/*
+Expand the name of the chart.
+*/}}
+{{- define "grayspace.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Create a default fully qualified app name.
+We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
+If release name contains chart name it will be used as a full name.
+*/}}
+{{- define "grayspace.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "grayspace.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Common labels
+*/}}
+{{- define "grayspace.labels" -}}
+helm.sh/chart: {{ include "grayspace.chart" . }}
+{{ include "grayspace.selectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/*
+Selector labels
+*/}}
+{{- define "grayspace.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "grayspace.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/*
+Create the name of the service account to use
+*/}}
+{{- define "grayspace.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "grayspace.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/*
+The image, defaulting its tag to the chart's appVersion.
+*/}}
+{{- define "grayspace.image" -}}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- end }}
+
+{{/*
+The service token (GRAYSPACE_API_TOKEN): env's if set, else the one this chart generated before
+(kept across upgrades), else a new random one.
+*/}}
+{{- define "grayspace.apiToken" -}}
+{{- if .Values.env.GRAYSPACE_API_TOKEN }}
+{{- tpl (.Values.env.GRAYSPACE_API_TOKEN | toString) . }}
+{{- else }}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace (include "grayspace.fullname" .) }}
+{{- $data := ($secret | default dict).data | default dict }}
+{{- if hasKey $data "api-token" }}
+{{- index $data "api-token" | b64dec }}
+{{- else }}
+{{- randAlphaNum 64 }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+A value quoted for the shell: single quotes, with each single quote closed, escaped and reopened.
+*/}}
+{{- define "grayspace.shellQuote" -}}
+'{{ . | replace "'" "'\\''" }}'
+{{- end }}
+
+{{/*
+Where the seed files come from: the chart's Secret (platformSeed.connections and .secrets), or
+platformSeed.existingSecret. Empty when there is no seed.
+*/}}
+{{- define "grayspace.seedSource" -}}
+{{- if .Values.platformSeed.existingSecret }}existing
+{{- else if .Values.platformSeed.connections }}chart
+{{- end }}
+{{- end }}
+
+{{/*
+The site environment file, /config/environment (GraySpace's container/environment.template).
+Deployments' environment files source it too, so everything here reaches their jobs.
+Takes a dict: root (the chart's context) and token (the service token).
+*/}}
+{{- define "grayspace.environment" -}}
+{{- $root := .root -}}
+#!/bin/bash
+# Written by the grayspace Helm chart from its values (env, platformSeed, existingSecret).
+# GraySpace's container/environment.template describes each setting.
+{{- if include "grayspace.seedSource" $root }}
+export GRAYSPACE_PLATFORM_SEED=/config/platform-seed.yaml
+if [ -f /config/platform-seed-secrets.yaml ]; then
+    export GRAYSPACE_PLATFORM_SEED_SECRETS=/config/platform-seed-secrets.yaml
+fi
+{{- end }}
+{{- range $key, $value := $root.Values.env }}
+{{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $key) }}
+{{- fail (printf "env: %q isn't a shell variable name" $key) }}
+{{- end }}
+{{- if and (ne $key "GRAYSPACE_API_TOKEN") (not (kindIs "invalid" $value)) }}
+export {{ $key }}={{ include "grayspace.shellQuote" (tpl ($value | toString) $root) }}
+{{- end }}
+{{- end }}
+export GRAYSPACE_API_TOKEN={{ include "grayspace.shellQuote" .token }}
+{{- if $root.Values.existingSecret }}
+# existingSecret's keys, each a variable, over the values above
+for _grayspace_f in /etc/grayspace/env/*; do
+    _grayspace_name=${_grayspace_f##*/}
+    case $_grayspace_name in
+        ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;;
+    esac
+    [ -f "$_grayspace_f" ] && export "$_grayspace_name=$(cat "$_grayspace_f")"
+done
+unset _grayspace_f _grayspace_name
+{{- end }}
+{{- end }}

@@ -1,0 +1,34 @@
+{{- $fullName := include "grayspace.fullname" . -}}
+1. Open GraySpace:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ tpl $host.host $ }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else }}
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ $fullName }} 8080:{{ .Values.service.port }}
+  and open http://127.0.0.1:8080
+{{- end }}
+
+{{- if .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }}
+
+2. Sign in as {{ .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }} with the one-time password from the first start's log:
+
+  kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ $fullName }} | grep "bootstrap admin"
+{{- end }}
+
+3. The service token (GRAYSPACE_API_TOKEN) for scripts and GHOSTS{{ if .Values.existingSecret }}, unless {{ .Values.existingSecret }} sets it{{ end }}:
+
+  kubectl --namespace {{ .Release.Namespace }} get secret {{ $fullName }} -o jsonpath='{.data.api-token}' | base64 -d
+
+4. Tasks run in the pod: a deployment's in its tree, the server's in the image's:
+
+  kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ $fullName }} -- sh -c 'cd /data/deployments/<id>/work && task plan'
+  kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ $fullName }} -- sh -c 'cd /opt/grayspace && task user:create NAME=<name> ROLE=builder'
+
+{{- if not (or .Values.storage.existing .Values.storage.size) }}
+
+WARNING: /data is an emptyDir (storage.size is empty). Deployed networks' Terraform state, keys and
+accounts are lost when the pod goes.
+{{- end }}
