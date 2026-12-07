@@ -17,9 +17,9 @@ spec:
   template:
     metadata:
       annotations:
-        # The server reads its settings at start: restart it when they change (from the values, so
-        # that a generated token doesn't)
-        checksum/config: {{ pick .Values "env" "platformSeed" "existingSecret" "certificateMap" | toYaml | sha256sum }}
+        # The server reads its settings at start: restart it when they change. From the values, so
+        # that a generated token doesn't, and the objects they name where Helm can read them
+        checksum/config: {{ include "grayspace.configChecksum" . }}
       {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -35,8 +35,35 @@ spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      {{- if .Values.certificateMap }}
+      {{- if or .Values.certificateMap .Values.existingSecret }}
       initContainers:
+      {{- end }}
+      {{- if .Values.existingSecret }}
+        # existingSecret's keys, copied once: the server reads its settings at start, so a mounted
+        # Secret's later changes would reach new jobs but not the server
+        - name: settings
+          image: {{ include "grayspace.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - bash
+            - -ec
+            - |
+              for f in /existing-secret/*; do
+                  if [ -f "$f" ]; then
+                      cp -L "$f" /settings/
+                      chmod 0400 "/settings/${f##*/}"
+                  fi
+              done
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: existing-secret
+              mountPath: /existing-secret
+              readOnly: true
+            - name: env-secret
+              mountPath: /settings
+      {{- end }}
+      {{- if .Values.certificateMap }}
         # The image's trust store plus certificateMap's CAs, as one bundle for the server's container
         - name: ca-certificates
           image: {{ include "grayspace.image" . | quote }}
@@ -165,10 +192,13 @@ spec:
                       path: platform-seed-secrets.yaml
               {{- end }}
         {{- if .Values.existingSecret }}
-        - name: env-secret
+        - name: existing-secret
           secret:
             secretName: {{ tpl .Values.existingSecret . }}
             defaultMode: 0400
+        - name: env-secret
+          emptyDir:
+            medium: Memory
         {{- end }}
         {{- if .Values.certificateMap }}
         - name: certificate-map

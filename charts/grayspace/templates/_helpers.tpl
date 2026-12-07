@@ -69,12 +69,13 @@ The image, defaulting its tag to the chart's appVersion.
 {{- end }}
 
 {{/*
-The service token (GRAYSPACE_API_TOKEN): env's if set, else the one this chart generated before
-(kept across upgrades), else a new random one.
+The service token (GRAYSPACE_API_TOKEN): env's if set (not templated, so that a random token's
+braces stay as they are), else the one this chart generated before (kept across upgrades), else a
+new random one.
 */}}
 {{- define "grayspace.apiToken" -}}
 {{- if .Values.env.GRAYSPACE_API_TOKEN }}
-{{- tpl (.Values.env.GRAYSPACE_API_TOKEN | toString) . }}
+{{- .Values.env.GRAYSPACE_API_TOKEN | toString }}
 {{- else }}
 {{- $secret := lookup "v1" "Secret" .Release.Namespace (include "grayspace.fullname" .) }}
 {{- $data := ($secret | default dict).data | default dict }}
@@ -84,6 +85,14 @@ The service token (GRAYSPACE_API_TOKEN): env's if set, else the one this chart g
 {{- randAlphaNum 64 }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{/*
+An env value as text.
+*/}}
+{{- define "grayspace.envValue" -}}
+{{- /* Helm reads numbers as float64, which toString prints in exponent form from 1e6 (1e+06) */ -}}
+{{- if kindIs "float64" . }}{{ toJson . }}{{ else }}{{ toString . }}{{ end }}
 {{- end }}
 
 {{/*
@@ -98,6 +107,13 @@ Where the seed files come from: the chart's Secret (platformSeed.connections and
 platformSeed.existingSecret. Empty when there is no seed.
 */}}
 {{- define "grayspace.seedSource" -}}
+{{- $seed := .Values.platformSeed }}
+{{- if and $seed.existingSecret (or $seed.connections $seed.secrets) }}
+{{- fail "platformSeed: give existingSecret, or connections (and secrets), not both" }}
+{{- end }}
+{{- if and $seed.secrets (not $seed.connections) (not $seed.existingSecret) }}
+{{- fail "platformSeed.secrets needs platformSeed.connections" }}
+{{- end }}
 {{- if .Values.platformSeed.existingSecret }}existing
 {{- else if .Values.platformSeed.connections }}chart
 {{- end }}
@@ -124,12 +140,12 @@ fi
 {{- fail (printf "env: %q isn't a shell variable name" $key) }}
 {{- end }}
 {{- if and (ne $key "GRAYSPACE_API_TOKEN") (not (kindIs "invalid" $value)) }}
-export {{ $key }}={{ include "grayspace.shellQuote" (tpl ($value | toString) $root) }}
+export {{ $key }}={{ include "grayspace.shellQuote" (tpl (include "grayspace.envValue" $value) $root) }}
 {{- end }}
 {{- end }}
 export GRAYSPACE_API_TOKEN={{ include "grayspace.shellQuote" .token }}
 {{- if $root.Values.existingSecret }}
-# existingSecret's keys, each a variable, over the values above
+# existingSecret's keys, each a variable, over the values above (copied at the pod's start)
 for _grayspace_f in /etc/grayspace/env/*; do
     _grayspace_name=${_grayspace_f##*/}
     case $_grayspace_name in
@@ -139,4 +155,22 @@ for _grayspace_f in /etc/grayspace/env/*; do
 done
 unset _grayspace_f _grayspace_name
 {{- end }}
+{{- end }}
+
+{{/*
+The pod's checksum/config: the values its settings come from, and the data of the Secrets and
+ConfigMap they name, which Helm can read on install and upgrade (lookup), not with helm template.
+*/}}
+{{- define "grayspace.configChecksum" -}}
+{{- $refs := dict "values" (pick .Values "env" "platformSeed" "existingSecret" "certificateMap") }}
+{{- with .Values.existingSecret }}
+{{- $_ := set $refs "existingSecret" ((lookup "v1" "Secret" $.Release.Namespace (tpl . $)).data | default dict) }}
+{{- end }}
+{{- with .Values.platformSeed.existingSecret }}
+{{- $_ := set $refs "seedSecret" ((lookup "v1" "Secret" $.Release.Namespace (tpl . $)).data | default dict) }}
+{{- end }}
+{{- with .Values.certificateMap }}
+{{- $_ := set $refs "certificateMap" ((lookup "v1" "ConfigMap" $.Release.Namespace (tpl . $)).data | default dict) }}
+{{- end }}
+{{- toYaml $refs | sha256sum }}
 {{- end }}

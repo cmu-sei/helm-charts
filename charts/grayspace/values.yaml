@@ -89,7 +89,8 @@ storage:
 certificateMap: ""
 
 # A Secret whose keys are site settings, as env's (GRAYSPACE_API_TOKEN,
-# GRAYSPACE_OIDC_CLIENT_SECRET, ...), so that secrets needn't be in values. They override env's.
+# GRAYSPACE_OIDC_CLIENT_SECRET, ...), so that secrets needn't be in values. They override env's, and
+# the pod copies them when it starts.
 existingSecret: ""
 
 # Variables for the container's own processes rather than the site file, e.g. the proxy it uses
@@ -147,7 +148,7 @@ platformSeed:
 
 # The site settings (GraySpace's container/environment.template), written to the site environment
 # file every deployment's sources. Values are templated. A setting left out is unset; one set to ""
-# is set empty, which isn't always the same (TF_VAR_proxy). Quote numbers and booleans.
+# is set empty, which isn't always the same (TF_VAR_proxy). GRAYSPACE_API_TOKEN isn't templated.
 env:
   # The service token, for scripts, GHOSTS and the control plane's calls to its workers. Empty: the
   # chart generates one and keeps it across upgrades (in its Secret, key api-token)

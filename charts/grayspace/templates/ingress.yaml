@@ -22,13 +22,14 @@ spec:
         {{- range .hosts }}
         - {{ (tpl . $) | quote }}
         {{- end }}
-      secretName: {{ tpl .secretName $ }}
+      {{- with .secretName }}
+      secretName: {{ tpl . $ }}
+      {{- end }}
     {{- end }}
   {{- end }}
   rules:
     {{- range .Values.ingress.hosts }}
-    - host: {{ (tpl .host $) | quote }}
-      http:
+    - http:
         paths:
           {{- range .paths }}
           - path: {{ .path }}
@@ -39,5 +40,8 @@ spec:
                 port:
                   number: {{ $svcPort }}
           {{- end }}
+      {{- with .host }}
+      host: {{ (tpl . $) | quote }}
+      {{- end }}
     {{- end }}
 {{- end }}

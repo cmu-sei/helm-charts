@@ -6,7 +6,7 @@ This chart deploys GraySpace's single image, `cmusei/grayspace`. In it, nginx se
 
 ## Prerequisites
 
-- Kubernetes 1.19+ and Helm 3.0+
+- Kubernetes 1.19+ and Helm 3.1+
 - A persistent volume for `/data` (ReadWriteOnce is enough)
 - **Network reach from the pod.** GraySpace reaches each Proxmox cluster's API (port 8006) and SSH, and the guests on the management network over SSH (Ansible). Pod networking often routes neither, so check that the pod's node can reach them, or route the management network to the cluster.
 - Optional: Keycloak, for sign-in through the Crucible realm (`grayspace.ui` and `grayspace.api` clients)
@@ -26,9 +26,9 @@ Then follow the notes Helm prints:
 
 ## How it is configured
 
-GraySpace reads a shell-format site environment file at `/config/environment`, and every deployment's environment file sources it. The chart writes that file from `env` into its Secret. GraySpace's [container/environment.template](https://github.com/cmu-sei/grayspace/blob/main/container/environment.template) describes every setting. Values are templated (`{{ .Release.Namespace }}`), and each is single-quoted for the shell.
+GraySpace reads a shell-format site environment file at `/config/environment`, and every deployment's environment file sources it. The chart writes that file from `env` into its Secret. GraySpace's [container/environment.template](https://github.com/cmu-sei/grayspace/blob/main/container/environment.template) describes every setting. Values are templated (`{{ .Release.Namespace }}`), except `GRAYSPACE_API_TOKEN`, and each is single-quoted for the shell. Keep secrets in `existingSecret` (below), whose values aren't templated, so a `{{` in one stays as it is.
 
-A setting left out of `env` is unset, and one set to `""` is set empty. These aren't always the same: an unset `TF_VAR_proxy` means guests use the container's proxy, while an empty one means no proxy. Quote numbers and booleans.
+A setting left out of `env` is unset, and one set to `""` is set empty. These aren't always the same: an unset `TF_VAR_proxy` means guests use the container's proxy, while an empty one means no proxy.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
@@ -45,7 +45,7 @@ A setting left out of `env` is unset, and one set to `""` is set empty. These ar
 
 ### Secrets
 
-`existingSecret` names a Secret whose keys are settings, such as `GRAYSPACE_API_TOKEN` and `GRAYSPACE_OIDC_CLIENT_SECRET`, so they needn't be in values. Its keys override `env`'s.
+`existingSecret` names a Secret whose keys are settings, such as `GRAYSPACE_API_TOKEN` and `GRAYSPACE_OIDC_CLIENT_SECRET`, so they needn't be in values. Its keys override `env`'s. The pod copies them when it starts, as the server reads its settings only then. `helm upgrade` restarts the pod when the Secret has changed; after changing it without one, run `kubectl rollout restart deploy/<release>-grayspace`. The same goes for `platformSeed.existingSecret` and `certificateMap`.
 
 ```bash
 kubectl create secret generic grayspace-secrets \
@@ -53,7 +53,7 @@ kubectl create secret generic grayspace-secrets \
   --from-literal=GRAYSPACE_OIDC_CLIENT_SECRET=...
 ```
 
-When neither `env` nor `existingSecret` sets `GRAYSPACE_API_TOKEN`, the chart generates a token and keeps it across upgrades, in its Secret's `api-token` key. Keeping it depends on Helm's `lookup`. Tools that render the chart without a cluster, such as `helm template` and Argo CD, would generate a new token on every render, so set the token yourself there.
+When neither `env` nor `existingSecret` sets `GRAYSPACE_API_TOKEN`, the chart generates a token and keeps it across upgrades, in its Secret's `api-token` key. Keeping it depends on Helm's `lookup`. Tools that render the chart without a cluster, such as `helm template` and Argo CD, would generate a new token on every render, so set the token yourself there. `helm uninstall` deletes the generated token with the chart's Secret, even when it keeps the volume, so a reinstall generates a new one: set your own token if GHOSTS or scripts must keep working across a reinstall.
 
 ### Seeding connections
 

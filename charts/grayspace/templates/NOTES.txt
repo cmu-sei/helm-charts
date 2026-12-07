@@ -3,7 +3,7 @@
 {{- if .Values.ingress.enabled }}
 {{- range $host := .Values.ingress.hosts }}
   {{- range .paths }}
-  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ tpl $host.host $ }}{{ .path }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ .path }}
   {{- end }}
 {{- end }}
 {{- else }}
@@ -13,12 +13,12 @@
 
 {{- if .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }}
 
-2. Sign in as {{ .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }} with the one-time password from the first start's log:
+2. Sign in as {{ tpl (.Values.env.GRAYSPACE_BOOTSTRAP_ADMIN | toString) . }} with the one-time password from the first start's log:
 
   kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ $fullName }} | grep "bootstrap admin"
 {{- end }}
 
-3. The service token (GRAYSPACE_API_TOKEN) for scripts and GHOSTS{{ if .Values.existingSecret }}, unless {{ .Values.existingSecret }} sets it{{ end }}:
+3. The service token (GRAYSPACE_API_TOKEN) for scripts and GHOSTS{{ if .Values.existingSecret }}, unless {{ tpl .Values.existingSecret . }} sets it{{ end }}:
 
   kubectl --namespace {{ .Release.Namespace }} get secret {{ $fullName }} -o jsonpath='{.data.api-token}' | base64 -d
 
