@@ -1,0 +1,46 @@
+# Every option on, for lint, template and the server-side dry run
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: "grayspace.{{ .Release.Namespace }}.example.com"
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: grayspace-tls
+      hosts:
+        - "grayspace.{{ .Release.Namespace }}.example.com"
+storage:
+  class: standard
+certificateMap: crucible-ca-cert
+existingSecret: grayspace-secrets
+extraEnv:
+  - name: HTTPS_PROXY
+    value: http://proxy.example.com:3128
+extraEnvFrom:
+  - configMapRef:
+      name: grayspace-proxy
+env:
+  GRAYSPACE_API_TOKEN: "0123456789abcdef"
+  GRAYSPACE_PUBLIC_URL: "https://grayspace.{{ .Release.Namespace }}.example.com"
+  GRAYSPACE_AUTH_PROVIDERS: "local,oidc"
+  GRAYSPACE_SESSION_TTL: "43200"
+  GRAYSPACE_APPS: '[{"Id":"grayspace","Name":"GraySpace"},{"Id":"ghosts","Name":"It''s GHOSTS","Url":"https://ghosts.example.com"}]'
+  TF_VAR_proxy: ""
+platformSeed:
+  connections:
+    default_proxmox: lab
+    proxmox:
+      - id: lab
+        name: Lab cluster
+        host: pve1.example.com
+        auth: token
+        management_firewall: "off"
+        nodes:
+          - name: pve1
+        ghosts_api: ["192.0.2.20:5000"]
+  secrets:
+    proxmox:
+      lab:
+        api_token: "terraform@pve!grayspace=00000000-0000-0000-0000-000000000000"

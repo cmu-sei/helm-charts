@@ -1,0 +1,22 @@
+{{- if and .Values.storage.size (not .Values.storage.existing) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "grayspace.fullname" . }}-data
+  labels:
+    {{- include "grayspace.labels" . | nindent 4 }}
+  {{- if .Values.storage.keep }}
+  annotations:
+    # Deployed networks' Terraform state is on it: helm uninstall leaves it
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    - {{ .Values.storage.mode | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.size | quote }}
+  {{- with .Values.storage.class }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}
