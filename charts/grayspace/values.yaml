@@ -51,8 +51,8 @@ ingress:
   #    hosts:
   #      - grayspace.example.com
 
-# How long a stopping pod has before it is killed. A Terraform or Ansible job still running then is
-# cut off, so stop the pod (helm upgrade, node drains) while no jobs run.
+# How long a stopping pod has before it is killed. Stopping interrupts a running Terraform or Ansible
+# job so that Terraform can save its state, which GraySpace fits in 55 seconds: keep this at 60 or more.
 terminationGracePeriodSeconds: 60
 
 resources: {}

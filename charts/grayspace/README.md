@@ -133,7 +133,7 @@ kubectl exec deploy/grayspace -- sh -c 'cd /data/deployments/<id>/work && task p
 kubectl exec deploy/grayspace -- sh -c 'cd /opt/grayspace && task user:create NAME=<name> ROLE=builder'
 ```
 
-The pod has `terminationGracePeriodSeconds` (default 60) to stop. A Terraform or Ansible job still running then is cut off, so upgrade or drain the node while no jobs run.
+The pod has `terminationGracePeriodSeconds` (default 60) to stop. Stopping interrupts a running Terraform or Ansible job, so that Terraform can save its state; the job is then listed as failed, to retry from the stage it reached. GraySpace fits all of this in 55 seconds, so keep the grace period at 60 or more, and upgrade or drain the node while no jobs run where you can.
 
 ## Other values
 
