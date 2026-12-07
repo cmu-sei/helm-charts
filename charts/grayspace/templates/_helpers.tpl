@@ -75,7 +75,7 @@ new random one.
 */}}
 {{- define "grayspace.apiToken" -}}
 {{- if .Values.env.GRAYSPACE_API_TOKEN }}
-{{- .Values.env.GRAYSPACE_API_TOKEN | toString }}
+{{- include "grayspace.envValue" .Values.env.GRAYSPACE_API_TOKEN }}
 {{- else }}
 {{- $secret := lookup "v1" "Secret" .Release.Namespace (include "grayspace.fullname" .) }}
 {{- $data := ($secret | default dict).data | default dict }}

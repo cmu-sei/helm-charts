@@ -28,7 +28,7 @@ Then follow the notes Helm prints:
 
 GraySpace reads a shell-format site environment file at `/config/environment`, and every deployment's environment file sources it. The chart writes that file from `env` into its Secret. GraySpace's [container/environment.template](https://github.com/cmu-sei/grayspace/blob/main/container/environment.template) describes every setting. Values are templated (`{{ .Release.Namespace }}`), except `GRAYSPACE_API_TOKEN`, and each is single-quoted for the shell. Keep secrets in `existingSecret` (below), whose values aren't templated, so a `{{` in one stays as it is.
 
-A setting left out of `env` is unset, and one set to `""` is set empty. These aren't always the same: an unset `TF_VAR_proxy` means guests use the container's proxy, while an empty one means no proxy.
+A setting left out of `env` is unset, and one set to `""` is set empty. These aren't always the same: an unset `TF_VAR_proxy` means guests use the container's proxy, while an empty one means no proxy. Quote values that YAML would read as something else, such as `off`, `yes`, `0755` or `1.10`.
 
 | Setting | Description | Default |
 |---------|-------------|---------|

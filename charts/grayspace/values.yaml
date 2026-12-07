@@ -149,6 +149,7 @@ platformSeed:
 # The site settings (GraySpace's container/environment.template), written to the site environment
 # file every deployment's sources. Values are templated. A setting left out is unset; one set to ""
 # is set empty, which isn't always the same (TF_VAR_proxy). GRAYSPACE_API_TOKEN isn't templated.
+# Quote values YAML would read as something else (off, yes, 0755, 1.10).
 env:
   # The service token, for scripts, GHOSTS and the control plane's calls to its workers. Empty: the
   # chart generates one and keeps it across upgrades (in its Secret, key api-token)

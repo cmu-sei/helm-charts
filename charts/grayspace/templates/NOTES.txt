@@ -13,7 +13,7 @@
 
 {{- if .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }}
 
-2. Sign in as {{ tpl (.Values.env.GRAYSPACE_BOOTSTRAP_ADMIN | toString) . }} with the one-time password from the first start's log:
+2. Sign in as {{ tpl (.Values.env.GRAYSPACE_BOOTSTRAP_ADMIN | toString) . }}{{ if .Values.existingSecret }} (or the account {{ tpl .Values.existingSecret . }} names in GRAYSPACE_BOOTSTRAP_ADMIN){{ end }} with the one-time password from the first start's log:
 
   kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ $fullName }} | grep "bootstrap admin"
 {{- end }}
