@@ -6660,6 +6660,21 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/gametracker-0.1.0/gametracker-0.1.0.tgz
     version: 0.1.0
+  grayspace:
+  - apiVersion: v2
+    appVersion: 1.1.1
+    created: "2026-12-07T19:06:57.992245629Z"
+    description: GraySpace simulates the internet (ISPs, routing, services and customer
+      networks) for cyber ranges on Proxmox.
+    digest: f27d854c73824e6354cd621a745131c1a5f64036076702acc26629586e8a97c0
+    home: https://github.com/cmu-sei/grayspace
+    name: grayspace
+    sources:
+    - https://github.com/cmu-sei/grayspace
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/grayspace-1.0.0/grayspace-1.0.0.tgz
+    version: 1.0.0
   groups:
   - apiVersion: v2
     created: "2026-06-03T16:40:15.953333046Z"
@@ -10976,4 +10991,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-02T20:50:52.976850718Z"
+generated: "2026-12-07T19:06:57.993765591Z"
