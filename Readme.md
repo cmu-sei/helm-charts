@@ -49,6 +49,7 @@ The [Crucible](https://cmu-sei.github.io/crucible/) project provides a framework
 | [blueprint](charts/blueprint/) | Master Scenario Event List (MSEL) planning | [README](charts/blueprint/README.md) |
 | [gallery](charts/gallery/) | Exercise information and incident data sharing | [README](charts/gallery/README.md) |
 | [cite](charts/cite/) | Collaborative Incident Threat Evaluator | [README](charts/cite/README.md) |
+| [grayspace](charts/grayspace/) | Internet simulation for cyber ranges on Proxmox | [README](charts/grayspace/README.md) |
 
 ### Additional Applications
 

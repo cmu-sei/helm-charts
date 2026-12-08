@@ -1,0 +1,221 @@
+{{- $fullName := include "grayspace.fullname" . -}}
+{{- $seed := include "grayspace.seedSource" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "grayspace.labels" . | nindent 4 }}
+spec:
+  # One server: its state is files on one volume, guarded by file locks
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "grayspace.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # The server reads its settings at start: restart it when they change. From the values, so
+        # that a generated token doesn't, and the objects they name where Helm can read them
+        checksum/config: {{ include "grayspace.configChecksum" . }}
+      {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "grayspace.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "grayspace.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or .Values.certificateMap .Values.existingSecret }}
+      initContainers:
+      {{- end }}
+      {{- if .Values.existingSecret }}
+        # existingSecret's keys, copied once: the server reads its settings at start, so a mounted
+        # Secret's later changes would reach new jobs but not the server
+        - name: settings
+          image: {{ include "grayspace.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - bash
+            - -ec
+            - |
+              for f in /existing-secret/*; do
+                  if [ -f "$f" ]; then
+                      cp -L "$f" /settings/
+                      chmod 0400 "/settings/${f##*/}"
+                  fi
+              done
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: existing-secret
+              mountPath: /existing-secret
+              readOnly: true
+            - name: env-secret
+              mountPath: /settings
+      {{- end }}
+      {{- if .Values.certificateMap }}
+        # The image's trust store plus certificateMap's CAs, as one bundle for the server's container
+        - name: ca-certificates
+          image: {{ include "grayspace.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - bash
+            - -ec
+            - |
+              mkdir -p /usr/local/share/ca-certificates/certificate-map
+              for f in /certificate-map/*; do
+                  [ -f "$f" ] || continue
+                  name=${f##*/}
+                  cp "$f" "/usr/local/share/ca-certificates/certificate-map/${name%.crt}.crt"
+              done
+              update-ca-certificates
+              cp /etc/ssl/certs/ca-certificates.crt /ca-bundle/ca-certificates.crt
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: certificate-map
+              mountPath: /certificate-map
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /ca-bundle
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ include "grayspace.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if or .Values.certificateMap .Values.extraEnv }}
+          env:
+            {{- if .Values.certificateMap }}
+            # For the Python clients that otherwise use certifi's bundle (httpx, requests)
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: REQUESTS_CA_BUNDLE
+              value: /etc/ssl/certs/ca-certificates.crt
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          {{- range $name, $probe := .Values.probes }}
+          {{- if $probe.enabled }}
+          {{ $name }}:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ $probe.initialDelaySeconds }}
+            periodSeconds: {{ $probe.periodSeconds }}
+            timeoutSeconds: {{ $probe.timeoutSeconds }}
+            failureThreshold: {{ $probe.failureThreshold }}
+            successThreshold: {{ $probe.successThreshold }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+              readOnly: true
+            {{- if .Values.existingSecret }}
+            - name: env-secret
+              mountPath: /etc/grayspace/env
+              readOnly: true
+            {{- end }}
+            {{- if .Values.certificateMap }}
+            - name: ca-bundle
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+        {{- if .Values.storage.existing }}
+          persistentVolumeClaim:
+            claimName: {{ tpl .Values.storage.existing . }}
+        {{- else if .Values.storage.size }}
+          persistentVolumeClaim:
+            claimName: {{ $fullName }}-data
+        {{- else }}
+          emptyDir: {}
+        {{- end }}
+        # /config/environment, and the seed's files beside it
+        - name: config
+          projected:
+            defaultMode: 0400
+            sources:
+              - secret:
+                  name: {{ $fullName }}
+                  items:
+                    - key: environment
+                      path: environment
+                    {{- if eq $seed "chart" }}
+                    - key: platform-seed.yaml
+                      path: platform-seed.yaml
+                    {{- if .Values.platformSeed.secrets }}
+                    - key: platform-seed-secrets.yaml
+                      path: platform-seed-secrets.yaml
+                    {{- end }}
+                    {{- end }}
+              {{- if eq $seed "existing" }}
+              - secret:
+                  name: {{ tpl .Values.platformSeed.existingSecret . }}
+                  items:
+                    - key: platform-seed.yaml
+                      path: platform-seed.yaml
+              # Optional: the environment file only names it when it's there
+              - secret:
+                  name: {{ tpl .Values.platformSeed.existingSecret . }}
+                  optional: true
+                  items:
+                    - key: platform-seed-secrets.yaml
+                      path: platform-seed-secrets.yaml
+              {{- end }}
+        {{- if .Values.existingSecret }}
+        - name: existing-secret
+          secret:
+            secretName: {{ tpl .Values.existingSecret . }}
+            defaultMode: 0400
+        - name: env-secret
+          emptyDir:
+            medium: Memory
+        {{- end }}
+        {{- if .Values.certificateMap }}
+        - name: certificate-map
+          configMap:
+            name: {{ tpl .Values.certificateMap . }}
+        - name: ca-bundle
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
