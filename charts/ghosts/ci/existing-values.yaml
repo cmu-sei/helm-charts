@@ -1,5 +1,7 @@
 # Existing claims, no ingress, and n8n without the provisioner
 api:
+  env:
+    Authorization__Local__AdminPassword: "not a real password"
   storage:
     existing: "{{ .Release.Name }}-keys"
 serviceAccount:

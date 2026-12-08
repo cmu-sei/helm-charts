@@ -12,6 +12,11 @@ fullnameOverride: ""
 # API's PathBase, the UI's APP_BASEHREF and the prefix of the ingress's paths. Templated.
 pathBase: ""
 
+# With Authorization__Mode None there is no sign-in: everyone who reaches Chronicle is an
+# administrator. The chart refuses None while the ingress is on unless this is true. For trying
+# the chart out or a closed development network, not for a deployment.
+allowAnonymous: false
+
 serviceAccount:
   # Specifies whether a service account should be created
   create: true
@@ -112,8 +117,11 @@ api:
     Logging__LogLevel__Default: Information
     Logging__LogLevel__Microsoft.AspNetCore: Warning
 
-    # Sign-in: None (everyone is an administrator), Local (Chronicle's own users) or Keycloak
-    Authorization__Mode: None
+    # Sign-in: Local (Chronicle's own users), Keycloak, or None (everyone is an administrator; see
+    # allowAnonymous above). Local needs the first administrator's password,
+    # Authorization__Local__AdminPassword, here or (better) in existingSecret: the chart stops
+    # without one.
+    Authorization__Mode: Local
     # Keycloak: the realm's address. The clients default to chronicle.ui (the browser's),
     # chronicle.api (Swagger's) and the audience chronicle
     # Authorization__Authority: "https://crucible.example.com/keycloak/realms/crucible"

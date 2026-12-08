@@ -1,1 +1,3 @@
-# The chart's defaults
+# The chart's defaults, with what they need: Local sign-in's first administrator
+api:
+  existingSecret: mission-control-secrets

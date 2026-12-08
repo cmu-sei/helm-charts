@@ -15,9 +15,14 @@ This chart deploys Chronicle's two images: `cmusei/chronicle-api`, which keeps t
 ## Installation
 
 ```bash
+kubectl create secret generic chronicle-secrets \
+  --from-literal=Authorization__Local__AdminPassword='...'
+
 helm repo add sei https://cmu-sei.github.io/helm-charts
-helm install chronicle sei/chronicle -f values.yaml
+helm install chronicle sei/chronicle --set api.existingSecret=chronicle-secrets -f values.yaml
 ```
+
+Sign-in is `Local` by default: Chronicle keeps its own users, and makes the first administrator (`admin`) with that password while there are none. The chart stops without the password, unless `Authorization__Mode` is `Keycloak`. `None` has no sign-in, and everyone who reaches Chronicle is an administrator: the chart refuses it with the ingress on unless `allowAnonymous: true`.
 
 A release named `chronicle` gives the Services `chronicle-api` and `chronicle-ui`, each on port 8080.
 
@@ -52,7 +57,7 @@ This sends `/chronicle/api` to the API and the rest of `/chronicle` to the UI. T
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `Authorization__Mode` | `None` (everyone is an administrator), `Local` (Chronicle's own users) or `Keycloak` | `None` |
+| `Authorization__Mode` | `Local` (Chronicle's own users), `Keycloak`, or `None` (everyone is an administrator; refused with the ingress on unless `allowAnonymous: true`) | `Local` |
 | `Authorization__Authority` | Keycloak: the realm's address | unset |
 | `Authorization__ClientId`, `__Audience` | Keycloak: the browser's client and the audience a token must carry | `chronicle.ui`, `chronicle` |
 | `Authorization__ApiKeys__N__Name`, `__Key`, `__Roles__M` | Keys for apps that call Chronicle as themselves (Mission Control, GHOSTS), each 16 characters or more | none |
@@ -89,6 +94,7 @@ In the realm: a public client `chronicle.ui` (standard flow, PKCE `S256`) with t
 | Value | Description | Default |
 |-------|-------------|---------|
 | `pathBase` | The path Chronicle is served under | `""` |
+| `allowAnonymous` | Allow `Authorization__Mode` `None` with the ingress on | `false` |
 | `ingress.enabled`, `.className`, `.annotations`, `.hosts`, `.tls` | The ingress for both containers | off |
 | `ingress.apiPaths` | The API's paths, under `pathBase` | `/api`, `/swagger`, `/openapi` |
 | `certificateMap` | A ConfigMap of CA certificates for the API to trust | `""` |

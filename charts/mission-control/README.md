@@ -17,9 +17,14 @@ This chart deploys its two images: `cmusei/missioncontrol-api`, which keeps the 
 ## Installation
 
 ```bash
+kubectl create secret generic mission-control-secrets \
+  --from-literal=Authorization__Local__AdminPassword='...'
+
 helm repo add sei https://cmu-sei.github.io/helm-charts
-helm install mission-control sei/mission-control -f values.yaml
+helm install mission-control sei/mission-control --set api.existingSecret=mission-control-secrets -f values.yaml
 ```
+
+Sign-in is `Local` by default: Mission Control keeps its own users, and makes the first administrator (`admin`) with that password while there are none. The chart stops without the password, unless `Authorization__Mode` is `Keycloak`. `None` has no sign-in, and everyone who reaches Mission Control is an administrator: the chart refuses it with the ingress on unless `allowAnonymous: true`.
 
 A release named `mission-control` gives the Services `mission-control-api` and `mission-control-ui`, each on port 8080.
 
@@ -54,7 +59,7 @@ This sends `/mission-control/api` to the API and the rest of `/mission-control` 
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `Authorization__Mode` | `None` (everyone is an administrator), `Local` (its own users) or `Keycloak` | `None` |
+| `Authorization__Mode` | `Local` (its own users), `Keycloak`, or `None` (everyone is an administrator; refused with the ingress on unless `allowAnonymous: true`) | `Local` |
 | `Authorization__Authority` | Keycloak: the realm's address | unset |
 | `Authorization__ClientId`, `__Audience` | Keycloak: the browser's client and the audience a token must carry | `mission-control.ui`, `mission-control` |
 | `Authorization__Local__AdminUsername`, `__AdminPassword` | Local: the first administrator | `admin`, none |
@@ -93,6 +98,7 @@ In the realm: a public client `mission-control.ui` (standard flow, PKCE `S256`) 
 | Value | Description | Default |
 |-------|-------------|---------|
 | `pathBase` | The path Mission Control is served under | `""` |
+| `allowAnonymous` | Allow `Authorization__Mode` `None` with the ingress on | `false` |
 | `ingress.enabled`, `.className`, `.annotations`, `.hosts`, `.tls` | The ingress for both containers | off |
 | `ingress.apiPaths` | The API's paths, under `pathBase` | `/api`, `/swagger`, `/openapi` |
 | `certificateMap` | A ConfigMap of CA certificates for the API to trust | `""` |

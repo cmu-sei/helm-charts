@@ -11,10 +11,15 @@
 {{- end }}
 
 2. Sign-in is {{ index .Values.api.env "Authorization__Mode" | default "the image's default" }}{{ if .Values.api.existingSecret }} (unless {{ tpl .Values.api.existingSecret . }} sets Authorization__Mode){{ end }}.
-{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString) "None" }}
-  Everyone who reaches it is an administrator: set Authorization__Mode to Keycloak or Local in api.env.
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "none" }}
+  WARNING: there is no sign-in. Everyone who reaches Mission Control is an administrator. Set
+  Authorization__Mode to Local or Keycloak in api.env before anyone else can reach it.
 {{- end }}
-{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString) "Keycloak" }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "local" }}
+  The first administrator is {{ index .Values.api.env "Authorization__Local__AdminUsername" | default "admin" }}, with the password from Authorization__Local__AdminPassword.
+  It is made while there are no users; after that, users are kept in Mission Control itself.
+{{- end }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "keycloak" }}
   Keycloak needs this address among the browser client's redirect URIs:
   {{- range $host := .Values.ingress.hosts }}
   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ $pathBase }}/api/auth/callback

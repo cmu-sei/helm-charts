@@ -1,5 +1,7 @@
 # An existing claim, and no ingress
 api:
+  env:
+    Authorization__Local__AdminPassword: "not a real password"
   storage:
     existing: "{{ .Release.Name }}-records"
 serviceAccount:

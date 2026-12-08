@@ -26,11 +26,14 @@ The chart doesn't run PostgreSQL, Qdrant (used by one workflow that ships inacti
 
 ```bash
 kubectl create secret generic ghosts-secrets \
-  --from-literal=ConnectionStrings__DefaultConnection='Host=postgres;Port=5432;Database=ghosts;User Id=ghosts;Password=...;'
+  --from-literal=ConnectionStrings__DefaultConnection='Host=postgres;Port=5432;Database=ghosts;User Id=ghosts;Password=...;' \
+  --from-literal=Authorization__Local__AdminPassword='...'
 
 helm repo add sei https://cmu-sei.github.io/helm-charts
 helm install ghosts sei/ghosts --set api.existingSecret=ghosts-secrets -f values.yaml
 ```
+
+Sign-in is `Local` by default: GHOSTS keeps its own users, and makes the first administrator (`admin`) with that password while there are none. The chart stops without the password, unless `Authorization__Mode` is `Keycloak`. `None` has no sign-in, and everyone who reaches GHOSTS is an administrator: the chart refuses it with the ingress on unless `allowAnonymous: true`. The NPC clients' paths stay open in every mode; n8n and Pandora call the API with a key (`Authorization__ApiKeys`).
 
 A release named `ghosts` gives the Services `ghosts-api` (port 5000) and `ghosts-ui` (port 80).
 
@@ -67,7 +70,7 @@ This sends `/ghosts/api`, `/ghosts/server`, `/ghosts/swagger` and `/ghosts/clien
 | `ConnectionStrings__DefaultConnection` | PostgreSQL, in Npgsql's form. Give it in `api.existingSecret` | docker compose's |
 | `ASPNETCORE_ENVIRONMENT` | The image's own `DEVELOPMENT` shows callers its errors in full | `Production` |
 | `ApplicationSettings__SeedDemoData` | Load demonstration scenarios, machines and NPCs into an empty database | `false` |
-| `Authorization__Mode` | `None` (everyone is an administrator), `Local` (GHOSTS's own users) or `Keycloak` | `None` |
+| `Authorization__Mode` | `Local` (GHOSTS's own users), `Keycloak`, or `None` (everyone is an administrator; refused with the ingress on unless `allowAnonymous: true`) | `Local` |
 | `Authorization__Authority` | Keycloak: the realm's address | unset |
 | `Authorization__ClientId`, `__SwaggerClientId`, `__Audience` | Keycloak: the browser's client, Swagger's, and the audience a token must carry | `ghosts.ui`, `ghosts.api`, `ghosts` |
 | `Authorization__ApiKeys__N__Name`, `__Key`, `__Roles__M` | Keys for apps that call GHOSTS as themselves (Pandora, n8n) | none |
@@ -139,6 +142,7 @@ Pandora has no sign-in and takes uploads from anyone: give its ingress a host th
 | Value | Description | Default |
 |-------|-------------|---------|
 | `pathBase` | The path GHOSTS is served under | `""` |
+| `allowAnonymous` | Allow `Authorization__Mode` `None` with the ingress on | `false` |
 | `ingress.enabled`, `.className`, `.annotations`, `.hosts`, `.tls` | The ingress for the API, the UI and Grafana | off |
 | `ingress.apiPaths` | The API's paths, under `pathBase` | `/api`, `/server`, `/swagger`, `/clientHub` |
 | `certificateMap` | A ConfigMap of CA certificates for the API to trust | `""` |

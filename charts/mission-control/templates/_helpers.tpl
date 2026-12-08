@@ -106,3 +106,16 @@ unless api.env sets it. A setting left null is left out.
 {{- end }}
 {{- toYaml $env }}
 {{- end }}
+
+{{/*
+Stops the install when sign-in is set so that everyone is let in, or no one can be.
+*/}}
+{{- define "mission-control.checkSignIn" -}}
+{{- $mode := index .Values.api.env "Authorization__Mode" | default "" | toString | lower }}
+{{- if and (eq $mode "none") .Values.ingress.enabled (not .Values.allowAnonymous) }}
+{{- fail "Authorization__Mode is None and the ingress is on: everyone who reaches Mission Control would be an administrator. Set api.env.Authorization__Mode to Local or Keycloak, or, to try the chart out, allowAnonymous: true." }}
+{{- end }}
+{{- if and (eq $mode "local") (not .Values.api.existingSecret) (not (index .Values.api.env "Authorization__Local__AdminPassword")) }}
+{{- fail "Authorization__Mode is Local, which needs the first administrator's password: give Authorization__Local__AdminPassword in the Secret api.existingSecret names (or in api.env), or set api.env.Authorization__Mode to Keycloak." }}
+{{- end }}
+{{- end }}
