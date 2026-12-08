@@ -129,6 +129,12 @@ Takes a dict: root (the chart's context) and token (the service token).
 #!/bin/bash
 # Written by the grayspace Helm chart from its values (env, platformSeed, existingSecret).
 # GraySpace's container/environment.template describes each setting.
+{{- if hasKey $root.Values.env "GRAYSPACE_BASE_PATH" }}
+{{- fail "env.GRAYSPACE_BASE_PATH: set basePath instead" }}
+{{- end }}
+{{- with $root.Values.basePath }}
+export GRAYSPACE_BASE_PATH={{ include "grayspace.shellQuote" (tpl . $root) }}
+{{- end }}
 {{- if include "grayspace.seedSource" $root }}
 export GRAYSPACE_PLATFORM_SEED=/config/platform-seed.yaml
 if [ -f /config/platform-seed-secrets.yaml ]; then
@@ -162,7 +168,7 @@ The pod's checksum/config: the values its settings come from, and the data of th
 ConfigMap they name, which Helm can read on install and upgrade (lookup), not with helm template.
 */}}
 {{- define "grayspace.configChecksum" -}}
-{{- $refs := dict "values" (pick .Values "env" "platformSeed" "existingSecret" "certificateMap") }}
+{{- $refs := dict "values" (pick .Values "basePath" "env" "platformSeed" "existingSecret" "certificateMap") }}
 {{- with .Values.existingSecret }}
 {{- $_ := set $refs "existingSecret" ((lookup "v1" "Secret" $.Release.Namespace (tpl . $)).data | default dict) }}
 {{- end }}

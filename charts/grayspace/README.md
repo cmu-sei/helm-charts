@@ -34,7 +34,7 @@ A setting left out of `env` is unset, and one set to `""` is set empty. These ar
 |---------|-------------|---------|
 | `GRAYSPACE_API_TOKEN` | The service token for scripts, GHOSTS (`TerrainProvider__Token`) and the control plane's calls to its workers. Empty: the chart generates one (see below) | `""` |
 | `GRAYSPACE_BOOTSTRAP_ADMIN` | The first admin account, made on first start | `admin` |
-| `GRAYSPACE_PUBLIC_URL` | The address people open GraySpace at; Keycloak sign-in needs it | unset |
+| `GRAYSPACE_PUBLIC_URL` | The address people open GraySpace at; Keycloak sign-in needs it. With `basePath`, the origin alone is enough | unset |
 | `GRAYSPACE_CORS_ORIGINS` | Other browser origins allowed to call the API, comma-separated | unset |
 | `GRAYSPACE_APPS` | The header's app switcher, as JSON | unset |
 | `GRAYSPACE_AUTH_PROVIDERS` | `local`, `oidc` or both, comma-separated | `local` |
@@ -124,6 +124,34 @@ env:
   GRAYSPACE_PUBLIC_URL: "https://grayspace.example.com"
 ```
 
+### On a host shared with other apps
+
+`basePath` serves GraySpace under a path, such as `https://crucible.example.com/grayspace/`, beside other apps on the same host (GraySpace 1.2.0 and later; its [docs/install.md](https://github.com/cmu-sei/grayspace/blob/main/docs/install.md#serving-under-a-path), Serving under a path). The container's nginx strips the path itself, so the ingress routes it to GraySpace unchanged, with no rewrite annotation. The UI, the API, the websockets and both Swagger pages are under it, and the probes stay at `/health`. Keycloak's `grayspace.ui` and `grayspace.api` redirect URIs are under it too: `https://crucible.example.com/grayspace/*` and `https://crucible.example.com/grayspace/control/docs/*`.
+
+```yaml
+basePath: /grayspace
+ingress:
+  enabled: true
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
+  hosts:
+    - host: crucible.example.com
+      paths:
+        - path: /grayspace
+          pathType: Prefix
+  tls:
+    - secretName: crucible-tls
+      hosts:
+        - crucible.example.com
+env:
+  # The origin alone: GraySpace adds the base path
+  GRAYSPACE_PUBLIC_URL: "https://crucible.example.com"
+```
+
+GraySpace refuses a base path that starts with one of its own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and, with Keycloak sign-in on, a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Set `basePath` rather than `env.GRAYSPACE_BASE_PATH`, which the chart refuses. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
+
 ## Operating
 
 Tasks run in the pod: a deployment's in its tree, the server's in the image's.
@@ -139,6 +167,7 @@ The pod has `terminationGracePeriodSeconds` (default 60) to stop. Stopping inter
 
 | Setting | Description | Default |
 |---------|-------------|---------|
+| `basePath` | The path GraySpace is served under on a shared host ([above](#on-a-host-shared-with-other-apps)); empty for the root | `""` |
 | `image.repository`, `image.tag` | The image; the tag defaults to the chart's appVersion | `cmusei/grayspace` |
 | `serviceAccount.automountToken` | Mount a Kubernetes API token in the pod; GraySpace doesn't use one | `false` |
 | `probes.*` | Liveness, readiness and startup probes on `/health`. The startup probe allows 10 minutes, for refreshing every deployment's work tree after an upgrade | enabled |

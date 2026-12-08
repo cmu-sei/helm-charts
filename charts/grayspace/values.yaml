@@ -51,6 +51,12 @@ ingress:
   #    hosts:
   #      - grayspace.example.com
 
+# The path GraySpace is served under, for a host it shares with other apps, e.g. /grayspace (GraySpace's
+# docs/install.md, Serving under a path; needs GraySpace 1.2.0). The ingress then routes that path, unchanged
+# (no rewrite), and GRAYSPACE_PUBLIC_URL may name only the origin. Empty: the root of the host. The probes
+# stay at /health.
+basePath: ""
+
 # How long a stopping pod has before it is killed. Stopping interrupts a running Terraform or Ansible
 # job so that Terraform can save its state, which GraySpace fits in 55 seconds: keep this at 60 or more.
 terminationGracePeriodSeconds: 60
@@ -157,7 +163,8 @@ env:
   # The first admin account, made on first start; its one-time password is in the pod's log
   GRAYSPACE_BOOTSTRAP_ADMIN: admin
 
-  # The address people open GraySpace at (scheme, host and port). Keycloak sign-in needs it
+  # The address people open GraySpace at (scheme, host and port, and basePath if it isn't left to be added).
+  # Keycloak sign-in needs it
   # GRAYSPACE_PUBLIC_URL: "https://grayspace.example.com"
   # Other browser origins allowed to call the API, comma-separated (e.g. the GHOSTS UI)
   # GRAYSPACE_CORS_ORIGINS: ""
