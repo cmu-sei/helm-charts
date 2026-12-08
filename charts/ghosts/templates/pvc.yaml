@@ -1,0 +1,26 @@
+{{- range $component := list "api" "n8n" "grafana" "pandora" "baserow" }}
+{{- $values := index $.Values $component }}
+{{- if and (or (eq $component "api") $values.enabled) $values.storage.size (not $values.storage.existing) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ghosts.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "ghosts.labels" (dict "root" $ "component" $component) | nindent 4 }}
+  {{- if $values.storage.keep }}
+  annotations:
+    # helm uninstall leaves it
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    - {{ $values.storage.mode | quote }}
+  resources:
+    requests:
+      storage: {{ $values.storage.size | quote }}
+  {{- with $values.storage.class }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,61 @@
+{{- if .Values.baserow.enabled }}
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $baserow := .Values.baserow -}}
+{{- $defaults := dict
+    "BASEROW_PUBLIC_URL" (tpl (required "baserow.publicUrl is needed when baserow.enabled: the address people open Baserow at, e.g. https://baserow.example.com" $baserow.publicUrl) . | trimSuffix "/")
+    "BASEROW_EXTRA_PUBLIC_URLS" (printf "http://%s-baserow" $fullName) }}
+{{- $env := include "ghosts.mergeEnv" (dict "root" . "env" $baserow.env "defaults" $defaults) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-baserow
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "baserow") | nindent 4 }}
+spec:
+  # One Baserow: the image runs its own PostgreSQL and Redis on one volume
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "baserow") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ $env | sha256sum }}
+      {{- with $baserow.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "baserow") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $baserow) | nindent 6 }}
+      containers:
+        - name: baserow
+          securityContext:
+            {{- toYaml $baserow.securityContext | nindent 12 }}
+          image: "{{ $baserow.image.repository }}:{{ $baserow.image.tag }}"
+          imagePullPolicy: {{ $baserow.image.pullPolicy }}
+          env:
+            {{- include "ghosts.envList" $env | nindent 12 }}
+            {{- with $baserow.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $baserow.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ tpl . $ }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          {{- include "ghosts.probes" (dict "probes" $baserow.probes "path" "") | nindent 10 }}
+          resources:
+            {{- toYaml $baserow.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /baserow/data
+      volumes:
+        {{- include "ghosts.dataVolume" (dict "root" . "component" "baserow" "storage" $baserow.storage) | nindent 8 }}
+{{- end }}

@@ -1,0 +1,119 @@
+{{- $fullName := include "mission-control.fullname" . -}}
+{{- $api := .Values.api -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-api
+  labels:
+    {{- include "mission-control.labels" (dict "root" . "component" "api") | nindent 4 }}
+spec:
+  # One API: its store is a SQLite file on one volume, and copies of it don't stay in step
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mission-control.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # The API reads its settings at start: restart it when they change
+        checksum/config: {{ include "mission-control.apiEnv" . | sha256sum }}
+      {{- with $api.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "mission-control.selectorLabels" (dict "root" . "component" "api") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "mission-control.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+      securityContext:
+        {{- toYaml $api.podSecurityContext | nindent 8 }}
+      containers:
+        - name: api
+          securityContext:
+            {{- toYaml $api.securityContext | nindent 12 }}
+          image: {{ include "mission-control.image" (dict "root" . "image" $api.image) | quote }}
+          imagePullPolicy: {{ $api.image.pullPolicy }}
+          {{- if or .Values.certificateMap $api.extraEnv }}
+          env:
+            {{- if .Values.certificateMap }}
+            # certificateMap's CAs, on top of the image's own
+            - name: SSL_CERT_DIR
+              value: /usr/local/share/ca-certificates:/etc/ssl/certs
+            {{- end }}
+            {{- with $api.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ $fullName }}-api
+            {{- with $api.existingSecret }}
+            # After the chart's, so its keys win
+            - secretRef:
+                name: {{ tpl . $ }}
+            {{- end }}
+            {{- with $api.extraEnvFrom }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- range $name, $probe := $api.probes }}
+          {{- if $probe.enabled }}
+          {{ $name }}:
+            httpGet:
+              # Answered at the root whatever pathBase is, and without signing in
+              path: /api/version
+              port: http
+            initialDelaySeconds: {{ $probe.initialDelaySeconds }}
+            periodSeconds: {{ $probe.periodSeconds }}
+            timeoutSeconds: {{ $probe.timeoutSeconds }}
+            failureThreshold: {{ $probe.failureThreshold }}
+            successThreshold: {{ $probe.successThreshold }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml $api.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if .Values.certificateMap }}
+            - name: certificates
+              mountPath: /usr/local/share/ca-certificates
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+        {{- if $api.storage.existing }}
+          persistentVolumeClaim:
+            claimName: {{ tpl $api.storage.existing . }}
+        {{- else if $api.storage.size }}
+          persistentVolumeClaim:
+            claimName: {{ $fullName }}-data
+        {{- else }}
+          emptyDir: {}
+        {{- end }}
+        {{- if .Values.certificateMap }}
+        - name: certificates
+          configMap:
+            name: {{ tpl .Values.certificateMap . }}
+        {{- end }}
+      {{- with $api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

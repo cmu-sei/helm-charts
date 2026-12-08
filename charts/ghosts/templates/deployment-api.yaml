@@ -1,0 +1,81 @@
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $api := .Values.api -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-api
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "api") | nindent 4 }}
+spec:
+  # One API: it schedules the NPCs and runs the timelines itself, which copies of it would do twice
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # The API reads its settings at start: restart it when they change
+        checksum/config: {{ include "ghosts.apiEnv" . | sha256sum }}
+      {{- with $api.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "api") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $api) | nindent 6 }}
+      containers:
+        - name: api
+          securityContext:
+            {{- toYaml $api.securityContext | nindent 12 }}
+          image: {{ include "ghosts.image" (dict "root" . "image" $api.image) | quote }}
+          imagePullPolicy: {{ $api.image.pullPolicy }}
+          {{- if or .Values.certificateMap $api.extraEnv }}
+          env:
+            {{- if .Values.certificateMap }}
+            # certificateMap's CAs, on top of the image's own
+            - name: SSL_CERT_DIR
+              value: /usr/local/share/ca-certificates:/etc/ssl/certs
+            {{- end }}
+            {{- with $api.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ $fullName }}-api
+            {{- with $api.existingSecret }}
+            # After the chart's, so its keys win
+            - secretRef:
+                name: {{ tpl . $ }}
+            {{- end }}
+            {{- with $api.extraEnvFrom }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          {{- /* /server is answered at the root whatever pathBase is, and without signing in. It reads the
+               database, so liveness asks the port alone: a database that is down mustn't restart the API. */}}
+          {{- include "ghosts.probes" (dict "probes" (omit $api.probes "livenessProbe") "path" "/server") | nindent 10 }}
+          {{- include "ghosts.probes" (dict "probes" (pick $api.probes "livenessProbe") "path" "") | nindent 10 }}
+          resources:
+            {{- toYaml $api.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if .Values.certificateMap }}
+            - name: certificates
+              mountPath: /usr/local/share/ca-certificates
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "ghosts.dataVolume" (dict "root" . "component" "api" "storage" $api.storage) | nindent 8 }}
+        {{- if .Values.certificateMap }}
+        - name: certificates
+          configMap:
+            name: {{ tpl .Values.certificateMap . }}
+        {{- end }}

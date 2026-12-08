@@ -1,0 +1,7 @@
+# An existing claim, and no ingress
+api:
+  storage:
+    existing: "{{ .Release.Name }}-records"
+serviceAccount:
+  create: false
+  name: crucible

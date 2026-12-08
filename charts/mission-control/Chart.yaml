@@ -1,0 +1,9 @@
+apiVersion: v2
+name: mission-control
+description: Mission Control designs exercise scenarios with an assistant, runs them on the range and publishes them to Chronicle.
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/cmu-sei/rangerai
+sources:
+- https://github.com/cmu-sei/rangerai

@@ -1,0 +1,75 @@
+{{- $fullName := include "chronicle.fullname" . -}}
+{{- $ui := .Values.ui -}}
+{{- $pathBase := include "chronicle.pathBase" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-ui
+  labels:
+    {{- include "chronicle.labels" (dict "root" . "component" "ui") | nindent 4 }}
+spec:
+  replicas: {{ $ui.replicas }}
+  selector:
+    matchLabels:
+      {{- include "chronicle.selectorLabels" (dict "root" . "component" "ui") | nindent 6 }}
+  template:
+    metadata:
+      {{- with $ui.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "chronicle.selectorLabels" (dict "root" . "component" "ui") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "chronicle.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+      securityContext:
+        {{- toYaml $ui.podSecurityContext | nindent 8 }}
+      containers:
+        - name: ui
+          securityContext:
+            {{- toYaml $ui.securityContext | nindent 12 }}
+          image: {{ include "chronicle.image" (dict "root" . "image" $ui.image) | quote }}
+          imagePullPolicy: {{ $ui.image.pullPolicy }}
+          env:
+            # The page loads everything from here, and the files are served here
+            - name: APP_BASEHREF
+              value: {{ $pathBase | quote }}
+            {{- with $ui.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- range $name, $probe := $ui.probes }}
+          {{- if $probe.enabled }}
+          {{ $name }}:
+            httpGet:
+              path: {{ $pathBase }}/
+              port: http
+            initialDelaySeconds: {{ $probe.initialDelaySeconds }}
+            periodSeconds: {{ $probe.periodSeconds }}
+            timeoutSeconds: {{ $probe.timeoutSeconds }}
+            failureThreshold: {{ $probe.failureThreshold }}
+            successThreshold: {{ $probe.successThreshold }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml $ui.resources | nindent 12 }}
+      {{- with $ui.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ui.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ui.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

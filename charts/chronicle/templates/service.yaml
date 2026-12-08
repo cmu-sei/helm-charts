@@ -1,0 +1,19 @@
+{{- range $component := list "api" "ui" }}
+{{- $values := index $.Values $component }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "chronicle.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "chronicle.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  type: {{ $values.service.type }}
+  ports:
+    - port: {{ $values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "chronicle.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+{{- end }}

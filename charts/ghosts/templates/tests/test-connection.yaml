@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "ghosts.fullname" . }}-test-connection"
+  labels:
+    {{- include "ghosts.labels" (dict "root" .) | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: api
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '-', '{{ include "ghosts.fullname" . }}-api:{{ .Values.api.service.port }}/server']
+    - name: ui
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '/dev/null', '{{ include "ghosts.fullname" . }}-ui:{{ .Values.ui.service.port }}{{ include "ghosts.pathBase" . }}/']
+  restartPolicy: Never
