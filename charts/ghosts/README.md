@@ -37,7 +37,7 @@ Sign-in is `Local` by default: GHOSTS keeps its own users, and makes the first a
 
 A release named `ghosts` gives the Services `ghosts-api` (port 5000) and `ghosts-ui` (port 80).
 
-The images default to the chart's appVersion (`cmusei/ghosts-api:9.8.1`, `cmusei/ghosts-ui:9.8.1`). Until a GHOSTS release publishes them under a version, only `master` (the latest build of the main branch) is published: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`.
+The images default to the chart's appVersion (`cmusei/ghosts-api:9.8.1`, `cmusei/ghosts-ui:9.8.1`). `master`, the latest build of the main branch, is published too: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`, to follow it.
 
 ## Address
 

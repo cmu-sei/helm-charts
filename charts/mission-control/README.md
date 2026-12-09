@@ -2,7 +2,7 @@
 
 [Mission Control](https://github.com/cmu-sei/rangerai) designs exercise scenarios with an assistant, runs them on the range through GraySpace, and publishes them to Chronicle.
 
-This chart deploys its two images: `cmusei/missioncontrol-api`, which keeps the scenarios in a SQLite file on a volume, and `cmusei/missioncontrol-ui`, nginx serving the pages and the assistant.
+This chart deploys its two images: `cmusei/mission-control-api`, which keeps the scenarios in a SQLite file on a volume, and `cmusei/mission-control-ui`, nginx serving the pages and the assistant.
 
 ## Prerequisites
 
@@ -28,7 +28,7 @@ Sign-in is `Local` by default: Mission Control keeps its own users, and makes th
 
 A release named `mission-control` gives the Services `mission-control-api` and `mission-control-ui`, each on port 8080.
 
-The images default to the chart's appVersion (`cmusei/missioncontrol-api:0.1.0`, `cmusei/missioncontrol-ui:0.1.0`). Until Mission Control's first release publishes that version, only `master` (the latest build of the main branch) is published: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`.
+The images default to the chart's appVersion (`cmusei/mission-control-api:0.1.0`, `cmusei/mission-control-ui:0.1.0`). `master`, the latest build of the main branch, is published too: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`, to follow it.
 
 ## Address
 
@@ -102,12 +102,12 @@ In the realm: a public client `mission-control.ui` (standard flow, PKCE `S256`) 
 | `ingress.enabled`, `.className`, `.annotations`, `.hosts`, `.tls` | The ingress for both containers | off |
 | `ingress.apiPaths` | The API's paths, under `pathBase` | `/api`, `/swagger`, `/openapi` |
 | `certificateMap` | A ConfigMap of CA certificates for the API to trust | `""` |
-| `api.image.repository`, `.tag` | The API's image | `cmusei/missioncontrol-api`, the chart's appVersion |
+| `api.image.repository`, `.tag` | The API's image | `cmusei/mission-control-api`, the chart's appVersion |
 | `api.env` | The API's settings | see above |
 | `api.existingSecret` | A Secret of settings, over `api.env` | `""` |
 | `api.extraEnv`, `api.extraEnvFrom` | More variables for the API's container | `[]` |
 | `api.storage.existing`, `.size`, `.class`, `.mode`, `.keep` | The volume at `/data` | a 5Gi claim, kept |
 | `api.podSecurityContext` | The API runs as user 1654; `fsGroup` lets it write to the volume | `fsGroup: 1654` |
-| `ui.image.repository`, `.tag` | The UI's image | `cmusei/missioncontrol-ui`, the chart's appVersion |
+| `ui.image.repository`, `.tag` | The UI's image | `cmusei/mission-control-ui`, the chart's appVersion |
 | `ui.replicas` | Copies of the UI | `1` |
 | `api.resources`, `ui.resources`, `nodeSelector`, `tolerations`, `affinity`, `probes` | The usual, for each container | |
