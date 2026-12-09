@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "mission-control.fullname" . }}-test-connection"
+  labels:
+    {{- include "mission-control.labels" (dict "root" .) | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: api
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '-', '{{ include "mission-control.fullname" . }}-api:{{ .Values.api.service.port }}/api/version']
+    - name: ui
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '/dev/null', '{{ include "mission-control.fullname" . }}-ui:{{ .Values.ui.service.port }}{{ include "mission-control.pathBase" . }}/']
+  restartPolicy: Never

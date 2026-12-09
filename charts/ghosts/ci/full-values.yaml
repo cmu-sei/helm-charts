@@ -1,0 +1,90 @@
+# Every option on, for lint, template and the server-side dry run
+pathBase: /ghosts
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/{{ .Release.Name }}-bedrock"
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+  hosts:
+    - host: "crucible.{{ .Release.Namespace }}.example.com"
+  tls:
+    - secretName: crucible-tls
+      hosts:
+        - "crucible.{{ .Release.Namespace }}.example.com"
+certificateMap: crucible-ca-cert
+api:
+  image:
+    tag: master
+  storage:
+    class: standard
+  existingSecret: ghosts-secrets
+  extraEnv:
+    - name: HTTPS_PROXY
+      value: http://proxy.example.com:3128
+  extraEnvFrom:
+    - configMapRef:
+        name: ghosts-proxy
+  env:
+    Authorization__Mode: Keycloak
+    Authorization__Authority: "https://crucible.{{ .Release.Namespace }}.example.com/keycloak/realms/crucible"
+    Authorization__SessionHours: 8
+    ApplicationSettings__SeedDemoData: false
+    TerrainProvider__BaseUrl: "http://grayspace"
+    TerrainProvider__GhostsApiUrl: "https://crucible.{{ .Release.Namespace }}.example.com/ghosts/api"
+    Chronicle__Url: "http://chronicle-api:8080/chronicle"
+    ScenarioAuthoring__Region: us-east-1
+    NpcChat__ContentEngine__Source: bedrock
+    NpcChat__ContentEngine__Model: "It's a model"
+ui:
+  image:
+    tag: master
+  replicas: 2
+  extraEnv:
+    - name: TZ
+      value: UTC
+n8n:
+  enabled: true
+  publicUrl: "https://n8n.{{ .Release.Namespace }}.example.com/"
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: "n8n.{{ .Release.Namespace }}.example.com"
+    tls:
+      - secretName: n8n-tls
+        hosts:
+          - "n8n.{{ .Release.Namespace }}.example.com"
+  provision:
+    owner:
+      passwordSecret:
+        name: ghosts-n8n-owner
+  existingSecret: ghosts-n8n-secrets
+  env:
+    GENERIC_TIMEZONE: America/New_York
+grafana:
+  enabled: true
+  rootUrl: "https://crucible.{{ .Release.Namespace }}.example.com/ghosts/grafana"
+  database:
+    host: "postgres.{{ .Release.Namespace }}.svc"
+    user: ghosts_reader
+    passwordSecret:
+      name: ghosts-grafana-database
+  storage:
+    size: 1Gi
+pandora:
+  enabled: true
+  ingress:
+    enabled: true
+    hosts:
+      - host: "pandora.{{ .Release.Namespace }}.example.com"
+  existingSecret: ghosts-pandora-secrets
+baserow:
+  enabled: true
+  publicUrl: "https://baserow.{{ .Release.Namespace }}.example.com"
+  ingress:
+    enabled: true
+    hosts:
+      - host: "baserow.{{ .Release.Namespace }}.example.com"

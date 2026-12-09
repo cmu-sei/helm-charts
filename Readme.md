@@ -50,6 +50,9 @@ The [Crucible](https://cmu-sei.github.io/crucible/) project provides a framework
 | [gallery](charts/gallery/) | Exercise information and incident data sharing | [README](charts/gallery/README.md) |
 | [cite](charts/cite/) | Collaborative Incident Threat Evaluator | [README](charts/cite/README.md) |
 | [grayspace](charts/grayspace/) | Internet simulation for cyber ranges on Proxmox | [README](charts/grayspace/README.md) |
+| [mission-control](charts/mission-control/) | Mission Control: scenario design, runs and publishing | [README](charts/mission-control/README.md) |
+| [chronicle](charts/chronicle/) | The record of an exercise: planned, run and observed | [README](charts/chronicle/README.md) |
+| [ghosts](charts/ghosts/) | NPC simulation for cyber ranges, with n8n, Grafana and Pandora | [README](charts/ghosts/README.md) |
 
 ### Additional Applications
 

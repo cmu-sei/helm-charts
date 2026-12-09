@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "chronicle.fullname" . }}-test-connection"
+  labels:
+    {{- include "chronicle.labels" (dict "root" .) | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: api
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '-', '{{ include "chronicle.fullname" . }}-api:{{ .Values.api.service.port }}/health']
+    - name: ui
+      image: busybox
+      command: ['wget']
+      args: ['-q', '-O', '/dev/null', '{{ include "chronicle.fullname" . }}-ui:{{ .Values.ui.service.port }}{{ include "chronicle.pathBase" . }}/']
+  restartPolicy: Never

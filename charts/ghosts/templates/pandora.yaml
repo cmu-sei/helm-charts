@@ -1,0 +1,63 @@
+{{- if .Values.pandora.enabled }}
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $pandora := .Values.pandora -}}
+{{- $defaults := dict "GHOSTS_API_URL" (printf "%s%s/api" (include "ghosts.apiService" .) (include "ghosts.pathBase" .)) }}
+{{- $env := include "ghosts.mergeEnv" (dict "root" . "env" $pandora.env "defaults" $defaults) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-pandora
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "pandora") | nindent 4 }}
+spec:
+  # One Pandora: its database and its world are files on one volume
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "pandora") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ $env | sha256sum }}
+      {{- with $pandora.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "pandora") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $pandora) | nindent 6 }}
+      containers:
+        - name: pandora
+          securityContext:
+            {{- toYaml $pandora.securityContext | nindent 12 }}
+          image: "{{ $pandora.image.repository }}:{{ $pandora.image.tag }}"
+          imagePullPolicy: {{ $pandora.image.pullPolicy }}
+          env:
+            {{- include "ghosts.envList" $env | nindent 12 }}
+            {{- with $pandora.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $pandora.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ tpl . $ }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          {{- include "ghosts.probes" (dict "probes" $pandora.probes "path" "") | nindent 10 }}
+          resources:
+            {{- toYaml $pandora.resources | nindent 12 }}
+          volumeMounts:
+            # The database (SQLite), people's pictures and uploads, and the world and what was written for it
+            {{- range $dir := list "db" "wwwroot/images" "uploads" "_data" }}
+            - name: data
+              mountPath: /app/{{ $dir }}
+              subPath: {{ base $dir }}
+            {{- end }}
+      volumes:
+        {{- include "ghosts.dataVolume" (dict "root" . "component" "pandora" "storage" $pandora.storage) | nindent 8 }}
+{{- end }}

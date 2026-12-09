@@ -1,0 +1,637 @@
+# Default values for ghosts.
+# GHOSTS runs as two containers: its API, which keeps its data in PostgreSQL, and nginx serving its
+# UI. The UI calls the API under api/ at its own address, so one ingress serves both. n8n, Grafana,
+# Pandora and Baserow, which GHOSTS's docker compose runs beside them, are each off until enabled.
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The path GHOSTS is served under when it shares a host with other apps, e.g. /ghosts for
+# https://crucible.example.com/ghosts/. Empty for the root of its own host. It becomes the API's
+# PathBase, the UI's APP_BASEHREF and the prefix of the ingress's paths. Templated.
+pathBase: ""
+
+# With Authorization__Mode None there is no sign-in: everyone who reaches GHOSTS is an
+# administrator. The chart refuses None while the ingress is on unless this is true. For trying
+# the chart out or a closed development network, not for a deployment.
+allowAnonymous: false
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account, e.g. eks.amazonaws.com/role-arn. Templated.
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+  # GHOSTS doesn't call the Kubernetes API, so the pods get no token by default
+  automountToken: false
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # The UI's and the NPC clients' live connections are websockets, which stay open
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
+    # Clients' results and scenario documents can be more than ingress-nginx's 1m
+    # nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+  # The hosts GHOSTS answers on. The paths come from pathBase: apiPaths under it go to the API and
+  # the rest to the UI (and Grafana's to Grafana), with the prefix kept (no rewrite).
+  # The NPC clients on the range's machines report to the API's /api/client* paths and its
+  # clientHub without signing in, so they must reach one of these hosts.
+  hosts:
+    - host: ghosts.example.com
+  # The API's paths, under pathBase. /clientHub is the Lite client's live connection.
+  apiPaths:
+    - /api
+    - /server
+    - /swagger
+    - /clientHub
+  tls: []
+  #  - secretName: tls-secret-name
+  #    hosts:
+  #      - ghosts.example.com
+
+# A ConfigMap of CA certificates (PEM, one per key, named *.crt) the API should trust on top of the
+# image's: Keycloak's, GraySpace's or Chronicle's, for example crucible-infra's crucible-ca-cert.
+certificateMap: ""
+
+api:
+  image:
+    repository: cmusei/ghosts-api
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 5000
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume: /data, with the keys that sign people's sessions (/data/keys). Without it, every
+  # restart signs everyone out.
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, lost with the pod
+    size: 1Gi
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled
+    keep: true
+
+  # A Secret whose keys are settings, as env's (ConnectionStrings__DefaultConnection,
+  # N8N_API_KEY, TerrainProvider__Token, AWS_SECRET_ACCESS_KEY, ...), so that secrets needn't be
+  # in values. They override env's.
+  existingSecret: ""
+
+  # More variables for the API's container, as Kubernetes env and envFrom entries. Templated.
+  extraEnv: []
+  extraEnvFrom: []
+
+  # The API's settings (GHOSTS's src/Ghosts.Api/appsettings.json; its docs/core/api.md and
+  # docs/core/authentication.md describe them), as environment variables. Values are templated. A
+  # setting left out keeps the image's default; one set to null is left out. PathBase comes from
+  # pathBase above, and N8N_API_URL and PANDORA_HOST from n8n and pandora below when they are on.
+  # Quote values YAML would read as something else (off, yes, 1.10).
+  env:
+    # The image's own is DEVELOPMENT, which shows callers its errors in full
+    ASPNETCORE_ENVIRONMENT: Production
+
+    # PostgreSQL, in Npgsql's form. The API makes its tables on start, so the user needs to be able
+    # to. The image's default has a password in it: give this one in existingSecret.
+    # ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=ghosts;User Id=ghosts;Password=...;"
+
+    # On an empty database, load the demonstration scenarios, machines and NPCs
+    ApplicationSettings__SeedDemoData: false
+    # ApplicationSettings__SeedNpcCount: 20
+    # ApplicationSettings__OfflineAfterMinutes: 30
+    # ApplicationSettings__MatchMachinesBy: name
+    # ApplicationSettings__NpcPerMachine: false
+
+    # Sign-in: Local (GHOSTS's own users), Keycloak, or None (everyone is an administrator; see
+    # allowAnonymous above). Local needs the first administrator's password,
+    # Authorization__Local__AdminPassword, here or (better) in existingSecret: the chart stops
+    # without one.
+    # The NPC clients' paths stay open in every mode.
+    Authorization__Mode: Local
+    # Keycloak: the realm's address. The clients default to ghosts.ui (the browser's), ghosts.api
+    # (Swagger's) and the audience ghosts
+    # Authorization__Authority: "https://crucible.example.com/keycloak/realms/crucible"
+    # Authorization__ClientId: ghosts.ui
+    # Authorization__SwaggerClientId: ghosts.api
+    # Authorization__Audience: ghosts
+    # Authorization__UserClaim: preferred_username
+    # Authorization__RolesClaimPath: realm_access.roles
+    # Authorization__RequireHttpsMetadata: true
+    # Authorization__SessionHours: 8
+    # Local: the first administrator, made while there are no users; the password is better in existingSecret
+    # Authorization__Local__AdminUsername: admin
+    # Authorization__Local__AdminPassword: ""
+    # Keys for apps that call GHOSTS as themselves (Local and Keycloak): Pandora and n8n send
+    # theirs as GHOSTS_API_KEY. Better in existingSecret
+    # Authorization__ApiKeys__0__Name: pandora
+    # Authorization__ApiKeys__0__Key: ""
+    # Authorization__ApiKeys__0__Roles__0: Integration
+    # Authorization__ApiKeys__1__Name: n8n
+    # Authorization__ApiKeys__1__Key: ""
+    # Authorization__ApiKeys__1__Roles__0: Integration
+
+    # Browser origins other than GHOSTS's own that may call the API. The UI is on the API's own
+    # origin behind the ingress, so none are needed for it.
+    # CorsPolicy__Origins__0: "https://crucible.example.com"
+
+    # GraySpace, which builds the terrain: its address (without /api/v1) and its service token
+    # (GRAYSPACE_API_TOKEN; better in existingSecret)
+    # TerrainProvider__BaseUrl: "http://grayspace"
+    # TerrainProvider__Token: ""
+    # What the range's machines are told: where to report (with pathBase) and where to fetch the
+    # NPC client from. Addresses they can reach, not Services'. Neither GHOSTS image serves the
+    # client's archive: host it somewhere they reach.
+    # TerrainProvider__GhostsApiUrl: "https://crucible.example.com/ghosts/api"
+    # TerrainProvider__ClientUrl: "https://files.example.com/ghosts-client-universal.zip"
+
+    # Chronicle, for matching what NPCs do to an exercise's record: its API as this pod reaches it
+    # (with Chronicle's pathBase), and one of Chronicle's Authorization__ApiKeys with the
+    # Integration role (better in existingSecret). Empty: off.
+    # Chronicle__Url: "http://chronicle-api:8080/chronicle"
+    # Chronicle__ApiKey: ""
+
+    # The model that matches and drafts for Chronicle: AWS Bedrock only
+    # ScenarioAuthoring__Region: us-east-1
+    # ScenarioAuthoring__Model: us.anthropic.claude-sonnet-5-5
+    # ScenarioAuthoring__RequestTimeoutSeconds: 300
+    # NPC chat's model: bedrock or ollama (the image's default, at an address only docker has)
+    # NpcChat__ContentEngine__Source: bedrock
+    # NpcChat__ContentEngine__AwsRegion: us-east-1
+    # NpcChat__ContentEngine__Model: us.anthropic.claude-sonnet-5-5
+    # NpcChat__ContentEngine__Host: "http://ollama:11434"
+    # Bedrock's credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (in existingSecret;
+    # long-lived keys, as a session token isn't read with them), or with neither set, AWS's usual
+    # sources, such as the pod's role (serviceAccount.annotations).
+
+    # n8n's API key, when n8n is on: the provisioner makes it (the notes Helm prints say how to
+    # read it); give it in existingSecret
+    # N8N_API_KEY: ""
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 60
+      successThreshold: 1
+
+ui:
+  image:
+    repository: cmusei/ghosts-ui
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+
+  replicas: 1
+
+  # nginx starts as root in the image, to listen on port 80 and to write the page's settings
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The UI's settings, written into the page when the container starts. Values are templated.
+  # APP_BASEHREF comes from pathBase above, and N8N_API_URL and GRAFANA_URL from n8n.publicUrl and
+  # grafana.rootUrl below when they are on.
+  env: {}
+    # The API as the browser reaches it: api, beside the page, unless it is somewhere else
+    # API_URL: api
+    # n8n and Grafana as the browser reaches them, when this chart doesn't run them
+    # N8N_API_URL: "https://n8n.example.com"
+    # GRAFANA_URL: "https://grafana.example.com"
+
+  # More variables for the UI's container, as Kubernetes env entries. Templated.
+  extraEnv: []
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 30
+      successThreshold: 1
+
+# n8n runs GHOSTS's workflows (NPCs' posts, mail, chat, beliefs), which the API starts and schedules.
+n8n:
+  enabled: false
+
+  image:
+    repository: docker.n8n.io/n8nio/n8n
+    pullPolicy: IfNotPresent
+    # GHOSTS's docker compose uses latest, which was this version when the chart was made
+    tag: 3.5.4
+
+  # The address people open n8n at, e.g. https://n8n.example.com. n8n builds its links and
+  # webhooks with it, and the GHOSTS UI links to workflows there. Templated.
+  publicUrl: ""
+
+  # Its own host: it can't be served under a path
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: n8n.example.com
+    tls: []
+    #  - secretName: tls-secret-name
+    #    hosts:
+    #      - n8n.example.com
+
+  # GHOSTS's provisioner (its configuration/n8n-bootstrap), beside n8n: on the first start it makes
+  # the owner account, imports and activates GHOSTS's workflows and makes the API's key; on later
+  # ones it brings workflows that changed in the chart up to date.
+  provision:
+    enabled: true
+    owner:
+      email: admin@ghosts.local
+      firstName: GHOSTS
+      lastName: Admin
+      # A Secret with the owner's password (n8n wants 8 characters or more, with a number and a capital)
+      passwordSecret:
+        name: ""
+        key: N8N_OWNER_PASSWORD
+
+  podAnnotations: {}
+  # n8n runs as the image's node user (1000); fsGroup lets it write to the volume
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 5678
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume: /home/node/.n8n, with n8n's database, the key that encrypts its credentials, and
+  # the provisioner's marks and API key
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, lost with the pod
+    size: 5Gi
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled
+    keep: true
+
+  # A Secret whose keys are variables for the container, so that secrets needn't be in values:
+  # GHOSTS_API_KEY (one of the API's Authorization__ApiKeys, which the workflows send), N8N_ENCRYPTION_KEY, ...
+  existingSecret: ""
+  # More variables, as Kubernetes env entries. Templated.
+  extraEnv: []
+
+  # n8n's settings, over the ones the chart sets for GHOSTS's workflows (templates/n8n.yaml).
+  # Values are templated. PANDORA_URL comes from pandora below when it is on.
+  # The workflows read the container's variables (N8N_BLOCK_ENV_ACCESS_IN_NODE is false), so anyone
+  # who may edit a workflow may read them all.
+  env: {}
+    # GENERIC_TIMEZONE: America/New_York
+    # PANDORA_URL: "http://pandora.range.example.com"
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 60
+      successThreshold: 1
+
+# Grafana shows GHOSTS's dashboards, which the UI's assessment pages embed. It reads GHOSTS's
+# database itself. It is served on the main ingress's hosts, under the path of rootUrl. With no path
+# in rootUrl (a host of its own), the chart's ingress leaves it out: give it an ingress of your own.
+grafana:
+  enabled: false
+
+  image:
+    repository: grafana/grafana
+    pullPolicy: IfNotPresent
+    # GHOSTS's docker compose uses latest, which was this version when the chart was made
+    tag: 13.4.0
+
+  # The address people open Grafana at, e.g. https://crucible.example.com/ghosts/grafana.
+  # Needed when enabled. Templated.
+  rootUrl: ""
+
+  # GHOSTS's database, as Grafana reaches it. Anyone who may edit Grafana's dashboards may ask it
+  # anything this user may, so give Grafana a user that can only read.
+  database:
+    host: ""
+    port: 5432
+    name: ghosts
+    user: ghosts
+    sslmode: disable
+    # A Secret with the user's password
+    passwordSecret:
+      name: ""
+      key: password
+
+  podAnnotations: {}
+  # Grafana runs as the image's grafana user (472); fsGroup lets it write to the volume
+  podSecurityContext:
+    fsGroup: 472
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 3000
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume: /var/lib/grafana. The dashboards and the database connection come from the
+  # chart, so it is only needed to keep what people change in Grafana itself.
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, lost with the pod
+    size: ""
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled
+    keep: true
+
+  # A Secret whose keys are variables for the container, so that secrets needn't be in values
+  existingSecret: ""
+  # More variables, as Kubernetes env entries. Templated.
+  extraEnv: []
+
+  # Grafana's settings, over the ones the chart sets (templates/grafana.yaml). Values are
+  # templated. The UI embeds panels without signing in, so the chart lets anyone who reaches
+  # Grafana look (GF_AUTH_ANONYMOUS_ORG_ROLE Viewer; GHOSTS's docker compose makes them Admin).
+  env: {}
+    # GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    # GF_SECURITY_ADMIN_PASSWORD is better in existingSecret
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 30
+      successThreshold: 1
+
+# Pandora is the range's pretend social network or website, which NPCs post to and people on the
+# range browse. It has no sign-in of its own: put it where the range reaches it, not the world.
+pandora:
+  enabled: false
+
+  image:
+    repository: ghcr.io/cmu-sei/ghosts/pandora
+    pullPolicy: IfNotPresent
+    # Pandora's images are tagged by commit, not version: this was latest when the chart was made
+    tag: 8c67c0e
+
+  # Its own host: it can't be served under a path
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: pandora.example.com
+    tls: []
+    #  - secretName: tls-secret-name
+    #    hosts:
+    #      - pandora.example.com
+
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 5000
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume: Pandora's database (SQLite), pictures, uploads and its world (/app/db,
+  # /app/wwwroot/images, /app/uploads and /app/_data)
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, lost with the pod
+    size: 10Gi
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled
+    keep: true
+
+  # A Secret whose keys are variables for the container, so that secrets needn't be in values:
+  # GHOSTS_API_KEY (one of the API's Authorization__ApiKeys), CONNECTION_STRING, ...
+  existingSecret: ""
+  # More variables, as Kubernetes env entries. Templated.
+  extraEnv: []
+
+  # Pandora's settings. Values are templated. GHOSTS_API_URL is the API's Service unless set here.
+  env:
+    # social or website
+    MODE_TYPE: social
+    # social: facebook, instagram, discord, x, linkedin, reddit, youtube or default
+    DEFAULT_THEME: facebook
+    # website: news, shopping, sports or entertainment, and its name
+    # SITE_TYPE: news
+    # SITE_NAME: ""
+    # PostgreSQL instead of the SQLite file, with CONNECTION_STRING in existingSecret
+    # DATABASE_PROVIDER: PostgreSQL
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 30
+      successThreshold: 1
+
+# Baserow is a database with a web UI that GHOSTS's experimental workflows (Big Five, the network
+# experiments) keep their tables in. GHOSTS's own workflows, API and UI don't use it.
+baserow:
+  enabled: false
+
+  image:
+    repository: baserow/baserow
+    pullPolicy: IfNotPresent
+    tag: 2.3.3
+
+  # The address people open Baserow at, exactly, e.g. https://baserow.example.com. Needed when
+  # enabled. Templated.
+  publicUrl: ""
+
+  # Its own host: it can't be served under a path
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: baserow.example.com
+    tls: []
+    #  - secretName: tls-secret-name
+    #    hosts:
+    #      - baserow.example.com
+
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume: /baserow/data, with the image's own PostgreSQL and Redis, and what people upload
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, lost with the pod
+    size: 10Gi
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled
+    keep: true
+
+  # A Secret whose keys are variables for the container, so that secrets needn't be in values
+  existingSecret: ""
+  # More variables, as Kubernetes env entries. Templated.
+  extraEnv: []
+
+  # Baserow's settings. Values are templated.
+  env: {}
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 120
+      successThreshold: 1

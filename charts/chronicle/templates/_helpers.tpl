@@ -1,0 +1,121 @@
+{{/*
+Expand the name of the chart.
+*/}}
+{{- define "chronicle.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Create a default fully qualified app name.
+We truncate at 59 chars so that the component suffixes (-api, -ui) fit in the 63 some Kubernetes
+name fields are limited to (by the DNS naming spec).
+If release name contains chart name it will be used as a full name.
+*/}}
+{{- define "chronicle.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 59 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 59 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 59 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Create chart name and version as used by the chart label.
+*/}}
+{{- define "chronicle.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Common labels. Takes a dict: root (the chart's context) and component (api or ui; optional).
+*/}}
+{{- define "chronicle.labels" -}}
+helm.sh/chart: {{ include "chronicle.chart" .root }}
+{{ include "chronicle.selectorLabels" . }}
+{{- if .root.Chart.AppVersion }}
+app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+{{- end }}
+
+{{/*
+Selector labels. Takes a dict: root and component (optional).
+*/}}
+{{- define "chronicle.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "chronicle.name" .root }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+{{- with .component }}
+app.kubernetes.io/component: {{ . }}
+{{- end }}
+{{- end }}
+
+{{/*
+Create the name of the service account to use
+*/}}
+{{- define "chronicle.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "chronicle.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/*
+An image, defaulting its tag to the chart's appVersion. Takes a dict: root and image.
+*/}}
+{{- define "chronicle.image" -}}
+{{- printf "%s:%s" .image.repository (.image.tag | default .root.Chart.AppVersion) }}
+{{- end }}
+
+{{/*
+pathBase as the apps want it: empty at the root of a host, else one leading slash and no trailing
+one, however it was written (chronicle, /chronicle and /chronicle/ are the same).
+*/}}
+{{- define "chronicle.pathBase" -}}
+{{- $path := tpl (.Values.pathBase | default "") . | trimAll "/" }}
+{{- if $path }}/{{ $path }}{{ end }}
+{{- end }}
+
+{{/*
+An env value as text.
+*/}}
+{{- define "chronicle.envValue" -}}
+{{- /* Helm reads numbers as float64, which toString prints in exponent form from 1e6 (1e+06) */ -}}
+{{- if kindIs "float64" . }}{{ toJson . }}{{ else }}{{ toString . }}{{ end }}
+{{- end }}
+
+{{/*
+The API's settings, as the data of its Secret: api.env, templated, with PathBase from pathBase
+unless api.env sets it. A setting left null is left out.
+*/}}
+{{- define "chronicle.apiEnv" -}}
+{{- $root := . }}
+{{- $env := dict }}
+{{- with include "chronicle.pathBase" . }}
+{{- $_ := set $env "PathBase" . }}
+{{- end }}
+{{- range $key, $value := .Values.api.env }}
+{{- if not (kindIs "invalid" $value) }}
+{{- $_ := set $env $key (tpl (include "chronicle.envValue" $value) $root) }}
+{{- end }}
+{{- end }}
+{{- toYaml $env }}
+{{- end }}
+
+{{/*
+Stops the install when sign-in is set so that everyone is let in, or no one can be.
+*/}}
+{{- define "chronicle.checkSignIn" -}}
+{{- $mode := index .Values.api.env "Authorization__Mode" | default "" | toString | lower }}
+{{- if and (eq $mode "none") .Values.ingress.enabled (not .Values.allowAnonymous) }}
+{{- fail "Authorization__Mode is None and the ingress is on: everyone who reaches Chronicle would be an administrator. Set api.env.Authorization__Mode to Local or Keycloak, or, to try the chart out, allowAnonymous: true." }}
+{{- end }}
+{{- if and (eq $mode "local") (not .Values.api.existingSecret) (not (index .Values.api.env "Authorization__Local__AdminPassword")) }}
+{{- fail "Authorization__Mode is Local, which needs the first administrator's password: give Authorization__Local__AdminPassword in the Secret api.existingSecret names (or in api.env), or set api.env.Authorization__Mode to Keycloak." }}
+{{- end }}
+{{- end }}

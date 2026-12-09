@@ -1,0 +1,33 @@
+{{- $fullName := include "mission-control.fullname" . -}}
+{{- $pathBase := include "mission-control.pathBase" . -}}
+1. Open Mission Control:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ $pathBase }}/
+{{- end }}
+{{- else }}
+  The UI and the API must share one address, so put an ingress or a proxy in front of them
+  (ingress.enabled), sending {{ $pathBase }}/api to {{ $fullName }}-api and the rest to {{ $fullName }}-ui.
+{{- end }}
+
+2. Sign-in is {{ index .Values.api.env "Authorization__Mode" | default "the image's default" }}{{ if .Values.api.existingSecret }} (unless {{ tpl .Values.api.existingSecret . }} sets Authorization__Mode){{ end }}.
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "none" }}
+  WARNING: there is no sign-in. Everyone who reaches Mission Control is an administrator. Set
+  Authorization__Mode to Local or Keycloak in api.env before anyone else can reach it.
+{{- end }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "local" }}
+  The first administrator is {{ index .Values.api.env "Authorization__Local__AdminUsername" | default "admin" }}, with the password from Authorization__Local__AdminPassword.
+  It is made while there are no users; after that, users are kept in Mission Control itself.
+{{- end }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "keycloak" }}
+  Keycloak needs this address among the browser client's redirect URIs:
+  {{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ $pathBase }}/api/auth/callback
+  {{- end }}
+{{- end }}
+
+{{- if not (or .Values.api.storage.existing .Values.api.storage.size) }}
+
+WARNING: /data is an emptyDir (api.storage.size is empty). Everything kept, and everyone's sign-in,
+is lost when the pod goes.
+{{- end }}

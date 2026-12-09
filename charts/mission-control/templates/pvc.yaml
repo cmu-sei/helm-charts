@@ -1,0 +1,22 @@
+{{- if and .Values.api.storage.size (not .Values.api.storage.existing) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mission-control.fullname" . }}-data
+  labels:
+    {{- include "mission-control.labels" (dict "root" . "component" "api") | nindent 4 }}
+  {{- if .Values.api.storage.keep }}
+  annotations:
+    # The scenarios are on it: helm uninstall leaves it
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    - {{ .Values.api.storage.mode | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.api.storage.size | quote }}
+  {{- with .Values.api.storage.class }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

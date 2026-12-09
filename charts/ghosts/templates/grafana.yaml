@@ -1,0 +1,131 @@
+{{- if .Values.grafana.enabled }}
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $grafana := .Values.grafana -}}
+{{- $db := $grafana.database -}}
+{{- $defaults := dict
+    "GF_SERVER_ROOT_URL" (tpl $grafana.rootUrl . | trimSuffix "/")
+    "GF_SERVER_SERVE_FROM_SUB_PATH" (ne (include "ghosts.grafanaPath" .) "" | toString)
+    "GF_AUTH_ANONYMOUS_ENABLED" "true"
+    "GF_AUTH_ANONYMOUS_ORG_ROLE" "Viewer"
+    "GF_SECURITY_ALLOW_EMBEDDING" "true"
+    "GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH" "/etc/grafana/provisioning/dashboards/GHOSTS-default-Grafana-dashboard.json" }}
+{{- $env := include "ghosts.mergeEnv" (dict "root" . "env" $grafana.env "defaults" $defaults) }}
+{{- /* One ConfigMap for each dashboard: together they are more than the 262144 bytes that
+     kubectl apply (and what applies as it does, such as Argo CD) can keep of one object */}}
+{{- $dashboards := list }}
+{{- range $path, $_ := .Files.Glob "files/grafana/dashboards/*" }}
+{{- $dashboards = append $dashboards $path }}
+{{- end }}
+{{- range $index, $path := $dashboards }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-grafana-dashboards-{{ $index }}
+  labels:
+    {{- include "ghosts.labels" (dict "root" $ "component" "grafana") | nindent 4 }}
+data:
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-grafana-datasources
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "grafana") | nindent 4 }}
+data:
+  # GHOSTS's configuration/grafana/datasources, with the database from grafana.database. Grafana
+  # fills in the password from its environment.
+  datasources.yml: |
+    apiVersion: 1
+    deleteDatasources: []
+    datasources:
+      - name: ghosts
+        uid: ghosts
+        orgId: 1
+        type: postgres
+        access: proxy
+        url: {{ printf "%s:%v" (tpl (required "grafana.database.host is needed when grafana.enabled: GHOSTS's PostgreSQL server" $db.host) .) $db.port | quote }}
+        user: {{ $db.user | quote }}
+        secureJsonData:
+          password: $GHOSTS_DATABASE_PASSWORD
+        jsonData:
+          database: {{ $db.name | quote }}
+          sslmode: {{ $db.sslmode | quote }}
+        isDefault: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-grafana
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "grafana") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "grafana") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ printf "%s%s%s" $env (toYaml $db) (.Files.Glob "files/grafana/**").AsConfig | sha256sum }}
+      {{- with $grafana.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "grafana") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $grafana) | nindent 6 }}
+      containers:
+        - name: grafana
+          securityContext:
+            {{- toYaml $grafana.securityContext | nindent 12 }}
+          image: "{{ $grafana.image.repository }}:{{ $grafana.image.tag }}"
+          imagePullPolicy: {{ $grafana.image.pullPolicy }}
+          env:
+            - name: GHOSTS_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ tpl (required "grafana.database.passwordSecret.name is needed when grafana.enabled: a Secret with the database user's password" $db.passwordSecret.name) . }}
+                  key: {{ $db.passwordSecret.key }}
+            {{- include "ghosts.envList" $env | nindent 12 }}
+            {{- with $grafana.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $grafana.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ tpl . $ }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          {{- include "ghosts.probes" (dict "probes" $grafana.probes "path" "/api/health") | nindent 10 }}
+          resources:
+            {{- toYaml $grafana.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: dashboards
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+      volumes:
+        {{- include "ghosts.dataVolume" (dict "root" . "component" "grafana" "storage" $grafana.storage) | nindent 8 }}
+        - name: dashboards
+          projected:
+            sources:
+              {{- range $index, $_ := $dashboards }}
+              - configMap:
+                  name: {{ $fullName }}-grafana-dashboards-{{ $index }}
+              {{- end }}
+        - name: datasources
+          configMap:
+            name: {{ $fullName }}-grafana-datasources
+{{- end }}

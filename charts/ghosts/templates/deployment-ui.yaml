@@ -1,0 +1,41 @@
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $ui := .Values.ui -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-ui
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "ui") | nindent 4 }}
+spec:
+  replicas: {{ $ui.replicas }}
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "ui") | nindent 6 }}
+  template:
+    metadata:
+      {{- with $ui.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "ui") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $ui) | nindent 6 }}
+      containers:
+        - name: ui
+          securityContext:
+            {{- toYaml $ui.securityContext | nindent 12 }}
+          image: {{ include "ghosts.image" (dict "root" . "image" $ui.image) | quote }}
+          imagePullPolicy: {{ $ui.image.pullPolicy }}
+          env:
+            {{- include "ghosts.envList" (include "ghosts.uiEnv" .) | nindent 12 }}
+            {{- with $ui.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          {{- include "ghosts.probes" (dict "probes" $ui.probes "path" (printf "%s/" (include "ghosts.pathBase" .))) | nindent 10 }}
+          resources:
+            {{- toYaml $ui.resources | nindent 12 }}

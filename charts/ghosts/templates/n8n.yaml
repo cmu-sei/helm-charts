@@ -1,0 +1,147 @@
+{{- if .Values.n8n.enabled }}
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $n8n := .Values.n8n -}}
+{{- $defaults := dict
+    "N8N_PORT" "5678"
+    "N8N_ENABLE_API" "true"
+    "N8N_DIAGNOSTICS_ENABLED" "false"
+    "N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE" "true"
+    "N8N_BLOCK_ENV_ACCESS_IN_NODE" "false"
+    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS" "false" }}
+{{- with $n8n.publicUrl }}
+{{- $url := tpl . $ | trimSuffix "/" }}
+{{- $_ := set $defaults "N8N_EDITOR_BASE_URL" $url }}
+{{- $_ := set $defaults "WEBHOOK_URL" (printf "%s/" $url) }}
+{{- $_ := set $defaults "N8N_SECURE_COOKIE" (hasPrefix "https://" $url | toString) }}
+{{- end }}
+{{- if .Values.pandora.enabled }}
+{{- $_ := set $defaults "PANDORA_URL" (printf "http://%s-pandora:%v" $fullName .Values.pandora.service.port) }}
+{{- end }}
+{{- $env := include "ghosts.mergeEnv" (dict "root" . "env" $n8n.env "defaults" $defaults) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-n8n-workflows
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "n8n") | nindent 4 }}
+data:
+  {{- /* GHOSTS's workflows call the API at its docker compose address: here, the API's Service */}}
+  {{- range $path, $_ := .Files.Glob "files/n8n/workflows/*.json" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | replace "http://ghosts-api:5000" (include "ghosts.apiService" $) | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-n8n-scripts
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "n8n") | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/n8n/scripts/*" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-n8n
+  labels:
+    {{- include "ghosts.labels" (dict "root" . "component" "n8n") | nindent 4 }}
+spec:
+  # One n8n: its database and its key are files on one volume
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ghosts.selectorLabels" (dict "root" . "component" "n8n") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ printf "%s%s" $env (.Files.Glob "files/n8n/**").AsConfig | sha256sum }}
+      {{- with $n8n.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "ghosts.selectorLabels" (dict "root" . "component" "n8n") | nindent 8 }}
+    spec:
+      {{- include "ghosts.podSpec" (dict "root" . "values" $n8n) | nindent 6 }}
+      containers:
+        - name: n8n
+          securityContext:
+            {{- toYaml $n8n.securityContext | nindent 12 }}
+          image: "{{ $n8n.image.repository }}:{{ $n8n.image.tag }}"
+          imagePullPolicy: {{ $n8n.image.pullPolicy }}
+          env:
+            {{- include "ghosts.envList" $env | nindent 12 }}
+            {{- with $n8n.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $n8n.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ tpl . $ }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 5678
+              protocol: TCP
+          {{- include "ghosts.probes" (dict "probes" $n8n.probes "path" "/healthz") | nindent 10 }}
+          resources:
+            {{- toYaml $n8n.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.n8n
+        {{- if $n8n.provision.enabled }}
+        # GHOSTS's provisioner (configuration/n8n-bootstrap): makes the owner, imports and activates
+        # the workflows and makes the API key, once; after that it brings changed workflows up to date.
+        # Beside n8n, as it keeps its marks and the key on n8n's volume.
+        - name: provisioner
+          securityContext:
+            {{- toYaml $n8n.securityContext | nindent 12 }}
+          image: "{{ $n8n.image.repository }}:{{ $n8n.image.tag }}"
+          imagePullPolicy: {{ $n8n.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              /bin/sh /bootstrap/scripts/provision-n8n.sh || exit 1
+              # Done: stay, so that the pod doesn't restart it
+              while true; do sleep 3600; done
+          env:
+            - name: N8N_HOST
+              value: localhost
+            - name: N8N_OWNER_EMAIL
+              value: {{ tpl $n8n.provision.owner.email . | quote }}
+            - name: N8N_OWNER_FIRST_NAME
+              value: {{ $n8n.provision.owner.firstName | quote }}
+            - name: N8N_OWNER_LAST_NAME
+              value: {{ $n8n.provision.owner.lastName | quote }}
+            - name: N8N_OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ tpl (required "n8n.provision.owner.passwordSecret.name is needed when n8n.provision.enabled: a Secret with the n8n owner's password" $n8n.provision.owner.passwordSecret.name) . }}
+                  key: {{ $n8n.provision.owner.passwordSecret.key }}
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.n8n
+            - name: workflows
+              mountPath: /bootstrap/workflows
+              readOnly: true
+            - name: scripts
+              mountPath: /bootstrap/scripts
+              readOnly: true
+        {{- end }}
+      volumes:
+        {{- include "ghosts.dataVolume" (dict "root" . "component" "n8n" "storage" $n8n.storage) | nindent 8 }}
+        {{- if $n8n.provision.enabled }}
+        - name: workflows
+          configMap:
+            name: {{ $fullName }}-n8n-workflows
+        - name: scripts
+          configMap:
+            name: {{ $fullName }}-n8n-scripts
+        {{- end }}
+{{- end }}

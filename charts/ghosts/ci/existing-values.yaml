@@ -1,0 +1,19 @@
+# Existing claims, no ingress, and n8n without the provisioner
+api:
+  env:
+    Authorization__Local__AdminPassword: "not a real password"
+  storage:
+    existing: "{{ .Release.Name }}-keys"
+serviceAccount:
+  create: false
+  name: crucible
+n8n:
+  enabled: true
+  provision:
+    enabled: false
+  storage:
+    existing: n8n-data
+pandora:
+  enabled: true
+  storage:
+    size: ""

@@ -1,0 +1,263 @@
+# Default values for mission-control.
+# Mission Control runs as two containers: its API, which keeps the scenarios in
+# a SQLite file on a volume, and nginx serving its UI with the assistant. The UI calls the API
+# under api/ at its own address, so one ingress serves both.
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The path Mission Control is served under when it shares a host with other apps, e.g. /mission-control
+# for https://crucible.example.com/mission-control/. Empty for the root of its own host. It becomes the
+# API's PathBase, the UI's APP_BASEHREF and the prefix of the ingress's paths. Templated.
+pathBase: ""
+
+# With Authorization__Mode None there is no sign-in: everyone who reaches Mission Control is an
+# administrator. The chart refuses None while the ingress is on unless this is true. For trying
+# the chart out or a closed development network, not for a deployment.
+allowAnonymous: false
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account. Templated.
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+  # Mission Control doesn't call the Kubernetes API, so the pods get no token by default
+  automountToken: false
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # The assistant's answers stream for as long as the model takes (ModelServers__TimeoutMinutes),
+    # and mustn't be held back
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+    # nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # A scenario's source files are up to 20 MB, more than ingress-nginx's 1m
+    # nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+  # The hosts Mission Control answers on. The paths come from pathBase: apiPaths under it go to the API
+  # and the rest to the UI, with the prefix kept (no rewrite).
+  hosts:
+    - host: mission-control.example.com
+  # The API's paths, under pathBase. It only answers /swagger and /openapi (the document Swagger
+  # reads) with ASPNETCORE_ENVIRONMENT Development: not for a deployment.
+  apiPaths:
+    - /api
+    - /swagger
+    - /openapi
+  tls: []
+  #  - secretName: tls-secret-name
+  #    hosts:
+  #      - mission-control.example.com
+
+# A ConfigMap of CA certificates (PEM, one per key, named *.crt) the API should trust on top of the
+# image's: Keycloak's, Chronicle's or the model server's, for example crucible-infra's crucible-ca-cert.
+certificateMap: ""
+
+api:
+  image:
+    repository: cmusei/missioncontrol-api
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+
+  podAnnotations: {}
+
+  # The API runs as the image's app user (1654); fsGroup lets it write to the volume.
+  podSecurityContext:
+    fsGroup: 1654
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  resources: {}
+    # requests:
+    #   cpu: 100m
+    #   memory: 256Mi
+    # limits:
+    #   memory: 1Gi
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # The volume at /data: the scenarios (mission-control.db) and the keys that sign people's sessions
+  # (/data/keys). Back it up, and don't run without it.
+  storage:
+    # A PersistentVolumeClaim to use instead of the chart's own
+    existing: ""
+    # The size of the chart's claim. Empty (with no existing claim) means an emptyDir, which loses
+    # every scenario and signs everyone out when the pod goes: only for trying the chart out.
+    size: 5Gi
+    mode: ReadWriteOnce
+    # The storage class; empty for the cluster's default
+    class: ""
+    # Keep the chart's claim when the release is uninstalled, so the scenarios aren't lost with it
+    keep: true
+
+  # A Secret whose keys are settings, as env's (Chronicle__Token__ClientSecret, LITELLM_KEY, ...), so that
+  # secrets needn't be in values. They override env's.
+  existingSecret: ""
+
+  # More variables for the API's container, as Kubernetes env and envFrom entries. Templated.
+  extraEnv: []
+  extraEnvFrom: []
+
+  # The API's settings (Mission Control's appsettings.json; rangerai's docs/authentication.md and
+  # docs/containers.md describe them), as environment variables. Values are templated. A setting
+  # left out keeps the image's default. PathBase comes from pathBase above.
+  # Quote values YAML would read as something else (off, yes, 1.10).
+  env:
+    Logging__LogLevel__Default: Information
+    Logging__LogLevel__Microsoft.AspNetCore: Warning
+
+    # Sign-in: Local (Mission Control's own users), Keycloak, or None (everyone is an administrator; see
+    # allowAnonymous above). Local needs the first administrator's password,
+    # Authorization__Local__AdminPassword, here or (better) in existingSecret: the chart stops
+    # without one.
+    Authorization__Mode: Local
+    # Keycloak: the realm's address. The clients default to mission-control.ui (the browser's),
+    # mission-control.api (Swagger's) and the audience mission-control
+    # Authorization__Authority: "https://crucible.example.com/keycloak/realms/crucible"
+    # Authorization__ClientId: mission-control.ui
+    # Authorization__SwaggerClientId: mission-control.api
+    # Authorization__Audience: mission-control
+    # Authorization__UserClaim: preferred_username
+    # Authorization__RolesClaimPath: realm_access.roles
+    # Authorization__RequireHttpsMetadata: true
+    # Authorization__SessionHours: 8
+    # Local: the first administrator, made while there are no users; the password is better in existingSecret
+    # Authorization__Local__AdminUsername: admin
+    # Authorization__Local__AdminPassword: ""
+
+    # Chronicle, where scenarios are published: its API as this pod reaches it (with Chronicle's
+    # pathBase, if it has one) and its UI as people open it
+    # Chronicle__Url: "http://chronicle-api:8080/chronicle"
+    # Chronicle__UiUrl: "https://crucible.example.com/chronicle"
+    # How Mission Control calls Chronicle as itself. With Chronicle on Keycloak: a confidential
+    # client with a service account, the chronicle client scope and the Integration realm role
+    # (TokenUrl defaults to Authorization__Authority's). The secret is better in existingSecret
+    # Chronicle__Token__ClientId: mission-control.service
+    # Chronicle__Token__ClientSecret: ""
+    # Chronicle__Token__TokenUrl: "https://crucible.example.com/keycloak/realms/crucible/protocol/openid-connect/token"
+    # Or, with Chronicle on Local or Keycloak: one of Chronicle's Authorization__ApiKeys
+    # Chronicle__Token__ApiKey: ""
+    # The model Chronicle's agents use for the scenarios published; one its model server offers
+    # Chronicle__AgentModel: sonnet-5.5
+
+    # What a scenario's machines on the range are told about GHOSTS: where its NPC clients report
+    # and where to fetch the client from. Addresses the range's machines reach, not Services';
+    # Mission Control doesn't call them itself.
+    # Enclave__Ghosts__ApiUrl: "https://crucible.example.com/ghosts/api"
+    # Enclave__Ghosts__ClientUrl: "https://files.example.com/ghosts-client-universal.tar.gz"
+    # How often a running scenario's GraySpace deployment is looked at, in seconds. GraySpace itself
+    # (its address and service token) is connected in Mission Control by an administrator, and kept
+    # in the database on the volume.
+    # Runs__PollSeconds: 5
+
+    # The model servers the assistant may use, each OpenAI-compatible (a LiteLLM gateway in front
+    # of AWS Bedrock, for example): Mission Control can't call Bedrock itself. BaseUrl includes
+    # /v1. The browser asks through this API, so only this pod needs to reach them.
+    # The image lists three development models (0, 1 and 2). Settings replace them one by one, so
+    # set all three, or people are offered models that aren't there.
+    # ModelServers__TimeoutMinutes: 30
+    # ModelServers__Models__0__Name: sonnet-5.5
+    # ModelServers__Models__0__BaseUrl: "http://litellm:4000/v1"
+    # ModelServers__Models__0__Model: sonnet-5.5
+    # ModelServers__Models__0__ContextWindow: 200000
+    # The name of the variable holding the server's key (not the key): give that variable in
+    # existingSecret or extraEnv
+    # ModelServers__Models__0__ApiKeyEnv: LITELLM_KEY
+
+    # The header's app switcher, in order; an app without a Url isn't shown. The image lists four
+    # apps at development addresses (0 to 3). Settings replace them one by one, so set all four.
+    # Apps__0__Id: mission-control
+    # Apps__0__Name: Mission Control
+    # Apps__0__Url: "https://crucible.example.com/mission-control"
+    # Apps__1__Id: grayspace
+    # Apps__1__Name: GraySpace
+    # Apps__1__Url: "https://crucible.example.com/grayspace"
+    # Apps__2__Id: chronicle
+    # Apps__2__Name: Chronicle
+    # Apps__2__Url: "https://crucible.example.com/chronicle"
+    # Apps__3__Id: ghosts
+    # Apps__3__Name: GHOSTS
+    # Apps__3__Url: "https://crucible.example.com/ghosts"
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 30
+      successThreshold: 1
+
+ui:
+  image:
+    repository: cmusei/missioncontrol-ui
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+
+  replicas: 1
+
+  podAnnotations: {}
+  # nginx runs unprivileged (user 101) in the image
+  podSecurityContext: {}
+  securityContext: {}
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  resources: {}
+    # requests:
+    #   cpu: 10m
+    #   memory: 32Mi
+    # limits:
+    #   memory: 128Mi
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # More variables for the UI's container, as Kubernetes env entries. Templated. APP_BASEHREF
+  # comes from pathBase above.
+  extraEnv: []
+
+  probes:
+    livenessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+      successThreshold: 1
+    readinessProbe:
+      enabled: true
+      initialDelaySeconds: 0
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+      successThreshold: 1

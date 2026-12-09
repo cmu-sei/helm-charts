@@ -1,0 +1,7 @@
+# No sign-in behind the ingress, which has to be asked for
+allowAnonymous: true
+ingress:
+  enabled: true
+api:
+  env:
+    Authorization__Mode: None

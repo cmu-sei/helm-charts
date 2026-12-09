@@ -1,0 +1,113 @@
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $pathBase := include "ghosts.pathBase" . -}}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "ghosts.labels" (dict "root" .) | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- tpl (toYaml .) $ | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    {{- range .Values.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ (tpl . $) | quote }}
+        {{- end }}
+      {{- with .secretName }}
+      secretName: {{ tpl . $ }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - http:
+        paths:
+          # The API's paths, with the prefix kept: the API answers under pathBase itself
+          {{- range $.Values.ingress.apiPaths }}
+          - path: {{ $pathBase }}{{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-api
+                port:
+                  number: {{ $.Values.api.service.port }}
+          {{- end }}
+          {{- /* Without a path it would take the UI's place: it then needs an ingress of its own */}}
+          {{- if and $.Values.grafana.enabled (include "ghosts.grafanaPath" $) }}
+          # Grafana serves itself under its path too
+          - path: {{ include "ghosts.grafanaPath" $ }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-grafana
+                port:
+                  number: {{ $.Values.grafana.service.port }}
+          {{- end }}
+          # Everything else is the UI's
+          - path: {{ $pathBase | default "/" }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-ui
+                port:
+                  number: {{ $.Values.ui.service.port }}
+      {{- with .host }}
+      host: {{ (tpl . $) | quote }}
+      {{- end }}
+    {{- end }}
+{{- end }}
+{{- /* n8n, Pandora and Baserow can't be served under a path: each has its own host */ -}}
+{{- range $component := list "n8n" "pandora" "baserow" }}
+{{- $values := index $.Values $component }}
+{{- if and $values.enabled $values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}-{{ $component }}
+  labels:
+    {{- include "ghosts.labels" (dict "root" $ "component" $component) | nindent 4 }}
+  {{- with $values.ingress.annotations }}
+  annotations:
+    {{- tpl (toYaml .) $ | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $values.ingress.tls }}
+  tls:
+    {{- range $values.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ (tpl . $) | quote }}
+        {{- end }}
+      {{- with .secretName }}
+      secretName: {{ tpl . $ }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range $values.ingress.hosts }}
+    - host: {{ (tpl .host $) | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-{{ $component }}
+                port:
+                  number: {{ $values.service.port }}
+    {{- end }}
+{{- end }}
+{{- end }}

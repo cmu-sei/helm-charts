@@ -1,0 +1,57 @@
+{{- $fullName := include "ghosts.fullname" . -}}
+{{- $pathBase := include "ghosts.pathBase" . -}}
+1. Open GHOSTS:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ $pathBase }}/
+{{- end }}
+{{- else }}
+  The UI and the API must share one address, so put an ingress or a proxy in front of them
+  (ingress.enabled), sending {{ $pathBase }}/api to {{ $fullName }}-api and the rest to {{ $fullName }}-ui.
+{{- end }}
+
+2. Sign-in is {{ index .Values.api.env "Authorization__Mode" | default "the image's default" }}{{ if .Values.api.existingSecret }} (unless {{ tpl .Values.api.existingSecret . }} sets Authorization__Mode){{ end }}.
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "none" }}
+  WARNING: there is no sign-in. Everyone who reaches GHOSTS is an administrator. Set
+  Authorization__Mode to Local or Keycloak in api.env before anyone else can reach it.
+{{- end }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "local" }}
+  The first administrator is {{ index .Values.api.env "Authorization__Local__AdminUsername" | default "admin" }}, with the password from Authorization__Local__AdminPassword.
+  It is made while there are no users; after that, users are kept in GHOSTS itself.
+{{- end }}
+{{- if eq (index .Values.api.env "Authorization__Mode" | default "" | toString | lower) "keycloak" }}
+  Keycloak needs this address among the browser client's redirect URIs:
+  {{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ if $host.host }}{{ tpl $host.host $ }}{{ else }}<the ingress address>{{ end }}{{ $pathBase }}/api/auth/callback
+  {{- end }}
+{{- end }}
+
+3. The NPC clients on the range's machines report to {{ $pathBase }}/api (their ApiRootUrl) on the
+   address above, without signing in. They must be able to reach it.
+
+{{- if .Values.n8n.enabled }}
+
+4. n8n{{ if .Values.n8n.publicUrl }} is at {{ tpl .Values.n8n.publicUrl . }}{{ end }}.
+{{- if .Values.n8n.provision.enabled }} Its owner is {{ tpl .Values.n8n.provision.owner.email . }}.
+   The provisioner makes the key the GHOSTS API calls n8n with. Once it has ("Provisioning complete"
+   in its log), give the API the key as N8N_API_KEY in api.existingSecret, and restart the API:
+
+  kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ $fullName }}-n8n -c provisioner
+  kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ $fullName }}-n8n -c provisioner -- cat /home/node/.n8n/.api_key
+  kubectl --namespace {{ .Release.Namespace }} rollout restart deploy/{{ $fullName }}-api
+
+   Workflows that ask a model or Qdrant aren't activated until their credentials are made in n8n.
+{{- else }}
+   Give the API one of n8n's API keys as N8N_API_KEY in api.existingSecret.
+{{- end }}
+{{- end }}
+
+{{- if not (or .Values.api.existingSecret (index .Values.api.env "ConnectionStrings__DefaultConnection")) }}
+
+WARNING: no database is set. Give ConnectionStrings__DefaultConnection in api.existingSecret:
+the image's default is docker compose's.
+{{- end }}
+{{- if not (or .Values.api.storage.existing .Values.api.storage.size) }}
+
+WARNING: /data is an emptyDir (api.storage.size is empty). Every restart signs everyone out.
+{{- end }}

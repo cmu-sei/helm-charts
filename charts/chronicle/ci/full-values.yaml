@@ -1,0 +1,41 @@
+# Every option on, for lint, template and the server-side dry run
+pathBase: chronicle/
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+  hosts:
+    - host: "crucible.{{ .Release.Namespace }}.example.com"
+  tls:
+    - secretName: crucible-tls
+      hosts:
+        - "crucible.{{ .Release.Namespace }}.example.com"
+certificateMap: crucible-ca-cert
+api:
+  image:
+    tag: master
+  storage:
+    class: standard
+  existingSecret: chronicle-secrets
+  extraEnv:
+    - name: HTTPS_PROXY
+      value: http://proxy.example.com:3128
+  extraEnvFrom:
+    - configMapRef:
+        name: chronicle-proxy
+  env:
+    Authorization__Mode: Keycloak
+    Authorization__Authority: "https://crucible.{{ .Release.Namespace }}.example.com/keycloak/realms/crucible"
+    Authorization__SessionHours: 8
+    Authorization__RequireHttpsMetadata: true
+    Apps__0__Id: chronicle
+    Apps__0__Name: "It's Chronicle"
+    Apps__0__Url: "https://crucible.{{ .Release.Namespace }}.example.com/chronicle"
+ui:
+  image:
+    tag: master
+  replicas: 2
+  extraEnv:
+    - name: TZ
+      value: UTC
