@@ -150,7 +150,7 @@ env:
   GRAYSPACE_PUBLIC_URL: "https://crucible.example.com"
 ```
 
-GraySpace refuses a base path that starts with one of its own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and, with Keycloak sign-in on, a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Set `basePath` rather than `env.GRAYSPACE_BASE_PATH`, which the chart refuses. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
+GraySpace refuses a base path that starts with one of its own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and, with Keycloak sign-in on, a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Set `basePath` rather than `env.GRAYSPACE_BASE_PATH`, which the chart refuses; an `existingSecret` key of that name is ignored. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
 
 ## Operating
 

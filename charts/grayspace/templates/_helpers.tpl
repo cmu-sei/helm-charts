@@ -151,11 +151,12 @@ export {{ $key }}={{ include "grayspace.shellQuote" (tpl (include "grayspace.env
 {{- end }}
 export GRAYSPACE_API_TOKEN={{ include "grayspace.shellQuote" .token }}
 {{- if $root.Values.existingSecret }}
-# existingSecret's keys, each a variable, over the values above (copied at the pod's start)
+# existingSecret's keys, each a variable, over the values above (copied at the pod's start). Not
+# GRAYSPACE_BASE_PATH, which is basePath's alone
 for _grayspace_f in /etc/grayspace/env/*; do
     _grayspace_name=${_grayspace_f##*/}
     case $_grayspace_name in
-        ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;;
+        ''|[0-9]*|*[!A-Za-z0-9_]*|GRAYSPACE_BASE_PATH) continue ;;
     esac
     [ -f "$_grayspace_f" ] && export "$_grayspace_name=$(cat "$_grayspace_f")"
 done
