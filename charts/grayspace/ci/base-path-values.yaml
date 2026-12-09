@@ -1,0 +1,20 @@
+# GraySpace under a path on a host it shares with other apps (basePath), with Keycloak sign-in
+basePath: /grayspace
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: "crucible.{{ .Release.Namespace }}.example.com"
+      paths:
+        - path: /grayspace
+          pathType: Prefix
+  tls:
+    - secretName: crucible-tls
+      hosts:
+        - "crucible.{{ .Release.Namespace }}.example.com"
+env:
+  GRAYSPACE_API_TOKEN: "0123456789abcdef"
+  # The origin alone: GraySpace adds the base path
+  GRAYSPACE_PUBLIC_URL: "https://crucible.{{ .Release.Namespace }}.example.com"
+  GRAYSPACE_AUTH_PROVIDERS: "local,oidc"
+  GRAYSPACE_OIDC_AUTHORITY: "https://crucible.{{ .Release.Namespace }}.example.com/keycloak/realms/crucible"

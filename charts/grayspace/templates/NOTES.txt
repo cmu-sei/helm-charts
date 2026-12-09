@@ -8,7 +8,10 @@
 {{- end }}
 {{- else }}
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ $fullName }} 8080:{{ .Values.service.port }}
-  and open http://127.0.0.1:8080
+  and open http://127.0.0.1:8080{{ include "grayspace.basePath" . }}/
+{{- end }}
+{{- if and .Values.ingress.enabled (include "grayspace.basePath" .) }}
+  GraySpace is served under {{ include "grayspace.basePath" . }}/: the ingress routes that path to it unchanged (no rewrite).
 {{- end }}
 
 {{- if .Values.env.GRAYSPACE_BOOTSTRAP_ADMIN }}
