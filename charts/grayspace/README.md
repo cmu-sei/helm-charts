@@ -132,10 +132,7 @@ env:
 basePath: /grayspace
 ingress:
   enabled: true
-  annotations:
-    kubernetes.io/ingress.class: nginx
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
+  className: nginx
   hosts:
     - host: crucible.example.com
       paths:
@@ -150,7 +147,7 @@ env:
   GRAYSPACE_PUBLIC_URL: "https://crucible.example.com"
 ```
 
-GraySpace refuses a base path that starts with one of its own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and, with Keycloak sign-in on, a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Set `basePath` rather than `env.GRAYSPACE_BASE_PATH`, which the chart refuses; an `existingSecret` key of that name is ignored. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
+The chart refuses, when it renders, a `basePath` that isn't a plain path (letters, digits, `.`, `_`, `~` and `-` between slashes) or that starts with one of GraySpace's own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and an ingress path outside `basePath`; a trailing slash is dropped. Set `basePath` rather than `GRAYSPACE_BASE_PATH`: the chart refuses it in `env` and `extraEnv`, and ignores an `existingSecret` key of that name. With Keycloak sign-in on, GraySpace refuses to start with a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
 
 ## Operating
 

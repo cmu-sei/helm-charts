@@ -120,6 +120,49 @@ platformSeed.existingSecret. Empty when there is no seed.
 {{- end }}
 
 {{/*
+basePath, normalized: "" for the root, else /a/b (no trailing slash). Refused here rather than at the pod's
+start: a path that isn't letters, digits, '.', '_', '~' and '-' between slashes, one starting with one of the
+paths GraySpace serves at its root (GraySpace's base_path.py refuses them too), GRAYSPACE_BASE_PATH in env or
+extraEnv, and an ingress path outside it.
+*/}}
+{{- define "grayspace.basePath" -}}
+{{- $raw := trim (tpl (.Values.basePath | default "" | toString) .) }}
+{{- $path := trimSuffix "/" $raw }}
+{{- if $path }}
+{{- if not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $path) }}
+{{- fail (printf "basePath is '%s': a path such as /grayspace (letters, digits, '.', '_', '~' and '-' between slashes)" $raw) }}
+{{- end }}
+{{- range (splitList "/" $path) }}
+{{- if or (eq . ".") (eq . "..") }}
+{{- fail (printf "basePath is '%s': no '.' or '..' segments" $raw) }}
+{{- end }}
+{{- end }}
+{{- $first := index (splitList "/" $path) 1 | lower }}
+{{- if has $first (list "api" "deployments" "ws" "control" "static" "health" "index.html" "favicon.svg" "novnc.js" "asset-manifest.json") }}
+{{- fail (printf "basePath is '%s', which starts with one of GraySpace's own paths: choose another, such as /grayspace" $raw) }}
+{{- end }}
+{{- end }}
+{{- if not (kindIs "invalid" (index .Values.env "GRAYSPACE_BASE_PATH")) }}
+{{- fail "env.GRAYSPACE_BASE_PATH: set basePath instead" }}
+{{- end }}
+{{- range (.Values.extraEnv | default list) }}
+{{- if eq (toString .name) "GRAYSPACE_BASE_PATH" }}
+{{- fail "extraEnv: GRAYSPACE_BASE_PATH: set basePath instead" }}
+{{- end }}
+{{- end }}
+{{- if and $path .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+{{- range .paths }}
+{{- if not (or (eq .path $path) (hasPrefix (printf "%s/" $path) .path) (hasPrefix (printf "%s(" $path) .path)) }}
+{{- fail (printf "ingress path '%s' is outside basePath %s: route %s (pathType Prefix) to GraySpace" .path $path $path) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $path }}
+{{- end }}
+
+{{/*
 The site environment file, /config/environment (GraySpace's container/environment.template).
 Deployments' environment files source it too, so everything here reaches their jobs.
 Takes a dict: root (the chart's context) and token (the service token).
@@ -129,11 +172,11 @@ Takes a dict: root (the chart's context) and token (the service token).
 #!/bin/bash
 # Written by the grayspace Helm chart from its values (env, platformSeed, existingSecret).
 # GraySpace's container/environment.template describes each setting.
-{{- if hasKey $root.Values.env "GRAYSPACE_BASE_PATH" }}
-{{- fail "env.GRAYSPACE_BASE_PATH: set basePath instead" }}
-{{- end }}
-{{- with $root.Values.basePath }}
-export GRAYSPACE_BASE_PATH={{ include "grayspace.shellQuote" (tpl . $root) }}
+{{- with include "grayspace.basePath" $root }}
+export GRAYSPACE_BASE_PATH={{ include "grayspace.shellQuote" . }}
+{{- else }}
+# basePath is empty: the root, whatever the container's own environment says
+unset GRAYSPACE_BASE_PATH
 {{- end }}
 {{- if include "grayspace.seedSource" $root }}
 export GRAYSPACE_PLATFORM_SEED=/config/platform-seed.yaml
