@@ -147,7 +147,7 @@ env:
   GRAYSPACE_PUBLIC_URL: "https://crucible.example.com"
 ```
 
-The chart refuses, when it renders, a `basePath` that isn't a plain path (letters, digits, `.`, `_`, `~` and `-` between slashes) or that starts with one of GraySpace's own paths (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`), and an ingress path outside `basePath`; a trailing slash is dropped. Set `basePath` rather than `GRAYSPACE_BASE_PATH`: the chart refuses it in `env` and `extraEnv`, and ignores an `existingSecret` key of that name. With Keycloak sign-in on, GraySpace refuses to start with a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
+The chart refuses, when it renders, a `basePath` that isn't a plain path (letters, digits, `.`, `_`, `~` and `-` between slashes) or that starts with one of GraySpace's own paths, in any case (`/api`, `/deployments`, `/ws`, `/control`, `/static`, `/health`, and the UI's root files `/index.html`, `/favicon.svg`, `/novnc.js` and `/asset-manifest.json`), and an ingress path outside `basePath`; a trailing slash is dropped. Set `basePath` rather than `GRAYSPACE_BASE_PATH`: the chart refuses it in `env` and `extraEnv`, and ignores an `existingSecret` key of that name. With Keycloak sign-in on, GraySpace refuses to start with a `GRAYSPACE_PUBLIC_URL` whose path isn't `basePath`; the pod's log says why. Apps on one host share an origin, and with it the browser's storage, GraySpace's session included; a host of its own keeps it apart.
 
 ## Operating
 

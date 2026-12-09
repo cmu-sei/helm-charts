@@ -153,8 +153,10 @@ extraEnv, and an ingress path outside it.
 {{- if and $path .Values.ingress.enabled }}
 {{- range .Values.ingress.hosts }}
 {{- range .paths }}
-{{- if not (or (eq .path $path) (hasPrefix (printf "%s/" $path) .path) (hasPrefix (printf "%s(" $path) .path)) }}
-{{- fail (printf "ingress path '%s' is outside basePath %s: route %s (pathType Prefix) to GraySpace" .path $path $path) }}
+{{- /* A regex path's escapes dropped: /grayspace\.v2(/|$)(.*) is under /grayspace.v2 */}}
+{{- $p := toString (.path | default "") | replace "\\" "" }}
+{{- if not (or (eq $p $path) (hasPrefix (printf "%s/" $path) $p) (hasPrefix (printf "%s(" $path) $p)) }}
+{{- fail (printf "ingress path '%s' is outside basePath %s: route %s (pathType Prefix) to GraySpace" (toString (.path | default "")) $path $path) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -212,7 +214,7 @@ The pod's checksum/config: the values its settings come from, and the data of th
 ConfigMap they name, which Helm can read on install and upgrade (lookup), not with helm template.
 */}}
 {{- define "grayspace.configChecksum" -}}
-{{- $refs := dict "values" (pick .Values "basePath" "env" "platformSeed" "existingSecret" "certificateMap") }}
+{{- $refs := dict "values" (pick .Values "env" "platformSeed" "existingSecret" "certificateMap") "basePath" (include "grayspace.basePath" .) }}
 {{- with .Values.existingSecret }}
 {{- $_ := set $refs "existingSecret" ((lookup "v1" "Secret" $.Release.Namespace (tpl . $)).data | default dict) }}
 {{- end }}
