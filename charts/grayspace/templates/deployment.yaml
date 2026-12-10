@@ -181,10 +181,6 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-          livenessProbe:
-            tcpSocket:
-              port: {{ .Values.mgmtTunnel.port }}
-            periodSeconds: 20
           resources:
             {{- toYaml .Values.mgmtTunnel.resources | nindent 12 }}
         {{- end }}
