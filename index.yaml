@@ -6678,6 +6678,21 @@ entries:
   ghosts:
   - apiVersion: v2
     appVersion: 9.8.1
+    created: "2026-12-10T12:16:33.406944031Z"
+    description: GHOSTS simulates people on a cyber range - NPCs that browse, write,
+      mail and post from the range's machines - with its API, UI and optional n8n,
+      Grafana, Pandora and Baserow.
+    digest: f7beb0c9efb9c82bc2dcccc9d5f258e55e44d46f9163f0a24cf70c518dc6158c
+    home: https://github.com/cmu-sei/GHOSTS
+    name: ghosts
+    sources:
+    - https://github.com/cmu-sei/GHOSTS
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/ghosts-0.1.1/ghosts-0.1.1.tgz
+    version: 0.1.1
+  - apiVersion: v2
+    appVersion: 9.8.1
     created: "2026-12-09T19:29:49.58291395Z"
     description: GHOSTS simulates people on a cyber range - NPCs that browse, write,
       mail and post from the range's machines - with its API, UI and optional n8n,
@@ -7211,6 +7226,20 @@ entries:
     - https://github.com/cmu-sei/helm-charts/releases/download/mattermost-team-edition-3.12.2/mattermost-team-edition-3.12.2.tgz
     version: 3.12.2
   mission-control:
+  - apiVersion: v2
+    appVersion: 0.1.0
+    created: "2026-12-10T12:16:33.691163725Z"
+    description: Mission Control designs exercise scenarios with an assistant, runs
+      them on the range and publishes them to Chronicle.
+    digest: b4617560558379bd52777f4fa6e471a7f4badc2848f0bae14fbc7fd6e4f4b62b
+    home: https://github.com/cmu-sei/rangerai
+    name: mission-control
+    sources:
+    - https://github.com/cmu-sei/rangerai
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/mission-control-0.1.1/mission-control-0.1.1.tgz
+    version: 0.1.1
   - apiVersion: v2
     appVersion: 0.1.0
     created: "2026-12-09T19:29:49.84368893Z"
@@ -11051,4 +11080,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T19:29:49.844922139Z"
+generated: "2026-12-10T12:16:33.693555542Z"
