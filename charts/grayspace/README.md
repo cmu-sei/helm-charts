@@ -8,7 +8,7 @@ This chart deploys GraySpace's single image, `cmusei/grayspace`. In it, nginx se
 
 - Kubernetes 1.19+ and Helm 3.1+
 - A persistent volume for `/data` (ReadWriteOnce is enough)
-- **Network reach from the pod.** GraySpace reaches each Proxmox cluster's API (port 8006) and SSH, and the guests on the management network over SSH (Ansible). Pod networking often routes neither, so check that the pod's node can reach them, or route the management network to the cluster.
+- **Network reach from the pod.** GraySpace reaches each Proxmox cluster's API (port 8006, or the connection's port) and SSH, and the guests on the management network: SSH for Ansible, Prometheus (9090) and enclave desktops (6080). Pod networking often routes neither, so check that the pod's node can reach them, or route the management network to the cluster. Where only HTTPS gets through, reach the management network [through a tunnel](#management-network-through-a-tunnel).
 - Optional: Keycloak, for sign-in through the Crucible realm (`grayspace.ui` and `grayspace.api` clients)
 
 ## Installation
@@ -88,6 +88,61 @@ GraySpace makes each connection once, with the same checks as the UI. After that
 ### The container's own proxy
 
 `extraEnv` and `extraEnvFrom` set variables for the container's processes rather than the site file. Use them for the proxy the server itself goes through (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lowercase forms), for example when Terraform fetches its providers.
+
+### Management network through a tunnel
+
+Where the pod reaches a Proxmox cluster only over HTTPS, `mgmtTunnel` carries GraySpace's traffic to the guests' management network through it: [wstunnel](https://github.com/erebe/wstunnel)'s client in a second container of the pod, as a SOCKS5 proxy on the pod's `127.0.0.1`. GraySpace uses it once the Proxmox connection's `management_proxy` (Admin > Platform) is `socks5://127.0.0.1:1080`, for Ansible, its SSH actions, Prometheus and desktops. That setting comes with the GraySpace release after 1.2.0; the chart's container works with any.
+
+On the cluster's side, a wstunnel server runs on the management network (for example in a small container with a second NIC on a host-only bridge), and the HTTPS front end in front of the Proxmox API, such as nginx on the node, passes one path to it:
+
+```nginx
+location ^~ /<secret>/ {
+    proxy_pass http://<wstunnel server>:8080;   # no trailing slash: the server checks the path
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    access_log off;                             # the path is the tunnel's password
+}
+```
+
+The server allows only that path and only GraySpace's ports on the management network, in its restrictions file (`wstunnel server ws://<address>:8080 --restrict-config restrictions.yaml`):
+
+```yaml
+restrictions:
+  - name: grayspace-mgmt
+    match:
+      - !PathPrefix "^<secret>$"
+    allow:
+      - !Tunnel
+        protocol: [Tcp]
+        port: [22, 9090, 6080]
+        cidr: [10.0.0.0/16]
+```
+
+Then, in values:
+
+```yaml
+mgmtTunnel:
+  enabled: true
+  server: wss://pve1.example.com:443
+  # openssl rand -hex 24; or existingSecret, a Secret with it in the key secret
+  secret: "..."
+```
+
+| Setting | Description | Default |
+|---------|-------------|---------|
+| `mgmtTunnel.enabled` | Run the tunnel's client in the pod | `false` |
+| `mgmtTunnel.image` | wstunnel's image; keep its version the server's | `ghcr.io/erebe/wstunnel:v11.1.0` |
+| `mgmtTunnel.server` | The server through the front end, `wss://host:443` | `""` |
+| `mgmtTunnel.port` | The SOCKS5 port on `127.0.0.1` | `1080` |
+| `mgmtTunnel.secret`, `mgmtTunnel.existingSecret` | The path prefix, or a Secret with it in the key `secret` | `""` |
+| `mgmtTunnel.extraArgs` | More client options, such as `--http-proxy host:port` or `--tls-verify-certificate` (off by default, so a Proxmox node's own certificate is accepted) | `[]` |
+| `mgmtTunnel.resources` | The container's resources | 10m CPU, 32Mi; 128Mi limit |
+
+Under a `management_firewall` of `audit` or `enforce`, the guests see this traffic come from the wstunnel server, so its management address belongs in the connection's `management_sources`. The client reads the secret when it starts: after changing it, restart the pod (`kubectl rollout restart deploy/<release>-grayspace`), as the chart can't see a change made through a Secret or a tool that fills values in (argocd-vault-plugin).
 
 ## Storage
 
