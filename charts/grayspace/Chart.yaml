@@ -2,7 +2,7 @@ apiVersion: v2
 name: grayspace
 description: GraySpace simulates the internet (ISPs, routing, services and customer networks) for cyber ranges on Proxmox.
 type: application
-version: 1.2.0
+version: 1.2.1
 appVersion: 1.2.0
 home: https://github.com/cmu-sei/grayspace
 sources:
