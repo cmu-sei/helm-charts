@@ -60,7 +60,7 @@ certificateMap: ""
 
 api:
   image:
-    repository: cmusei/missioncontrol-api
+    repository: cmusei/mission-control-api
     pullPolicy: IfNotPresent
     # Overrides the image tag whose default is the chart appVersion.
     tag: ""
@@ -215,7 +215,7 @@ api:
 
 ui:
   image:
-    repository: cmusei/missioncontrol-ui
+    repository: cmusei/mission-control-ui
     pullPolicy: IfNotPresent
     # Overrides the image tag whose default is the chart appVersion.
     tag: ""

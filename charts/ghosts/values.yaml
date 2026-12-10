@@ -120,6 +120,13 @@ api:
     # ApplicationSettings__MatchMachinesBy: name
     # ApplicationSettings__NpcPerMachine: false
 
+    # The header's app switcher, in order; an app without a Url isn't shown. The image lists four
+    # apps (0 to 3) with no Url, so there is no switcher until some are set here.
+    # Apps__0__Url: "https://crucible.example.com/mission-control"
+    # Apps__1__Url: "https://crucible.example.com/grayspace"
+    # Apps__2__Url: "https://crucible.example.com/chronicle"
+    # Apps__3__Url: "https://crucible.example.com/ghosts"
+
     # Sign-in: Local (GHOSTS's own users), Keycloak, or None (everyone is an administrator; see
     # allowAnonymous above). Local needs the first administrator's password,
     # Authorization__Local__AdminPassword, here or (better) in existingSecret: the chart stops

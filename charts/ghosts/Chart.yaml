@@ -2,7 +2,7 @@ apiVersion: v2
 name: ghosts
 description: GHOSTS simulates people on a cyber range - NPCs that browse, write, mail and post from the range's machines - with its API, UI and optional n8n, Grafana, Pandora and Baserow.
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: 9.8.1
 home: https://github.com/cmu-sei/GHOSTS
 sources:

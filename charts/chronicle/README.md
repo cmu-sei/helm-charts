@@ -26,7 +26,7 @@ Sign-in is `Local` by default: Chronicle keeps its own users, and makes the firs
 
 A release named `chronicle` gives the Services `chronicle-api` and `chronicle-ui`, each on port 8080.
 
-The images default to the chart's appVersion (`cmusei/chronicle-api:0.1.0`, `cmusei/chronicle-ui:0.1.0`). Until Chronicle's first release publishes that version, only `master` (the latest build of the main branch) is on Docker Hub: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`.
+The images default to the chart's appVersion (`cmusei/chronicle-api:0.1.0`, `cmusei/chronicle-ui:0.1.0`). `master`, the latest build of the main branch, is published too: set `api.image.tag` and `ui.image.tag` to `master`, with `pullPolicy: Always`, to follow it.
 
 ## Address
 
