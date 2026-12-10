@@ -148,6 +148,46 @@ spec:
               subPath: ca-certificates.crt
               readOnly: true
             {{- end }}
+        {{- if .Values.mgmtTunnel.enabled }}
+        # The management tunnel: wstunnel's client, SOCKS5 on the pod's 127.0.0.1, which GraySpace
+        # reaches the management network through
+        - name: mgmt-tunnel
+          image: {{ .Values.mgmtTunnel.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image's entrypoint is dumb-init, and wstunnel isn't on its PATH
+          args:
+            - /home/app/wstunnel
+            - client
+            - --local-to-remote
+            - socks5://127.0.0.1:{{ .Values.mgmtTunnel.port }}
+            - --http-upgrade-path-prefix
+            - $(TUNNEL_SECRET)
+            {{- range .Values.mgmtTunnel.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+            - {{ required "mgmtTunnel.server is required: wss://host:443" .Values.mgmtTunnel.server | quote }}
+          env:
+            - name: TUNNEL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "grayspace.mgmtTunnelSecret" . }}
+                  key: secret
+          # The image's user, app
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.mgmtTunnel.port }}
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.mgmtTunnel.resources | nindent 12 }}
+        {{- end }}
       volumes:
         - name: data
         {{- if .Values.storage.existing }}

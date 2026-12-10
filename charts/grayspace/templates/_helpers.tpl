@@ -226,3 +226,14 @@ ConfigMap they name, which Helm can read on install and upgrade (lookup), not wi
 {{- end }}
 {{- toYaml $refs | sha256sum }}
 {{- end }}
+
+{{/*
+The Secret with the management tunnel's path prefix: mgmtTunnel.existingSecret, else the chart's.
+*/}}
+{{- define "grayspace.mgmtTunnelSecret" -}}
+{{- if .Values.mgmtTunnel.existingSecret }}
+{{- tpl .Values.mgmtTunnel.existingSecret . }}
+{{- else }}
+{{- include "grayspace.fullname" . }}-mgmt-tunnel
+{{- end }}
+{{- end }}
