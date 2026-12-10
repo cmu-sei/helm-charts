@@ -6709,6 +6709,20 @@ entries:
   grayspace:
   - apiVersion: v2
     appVersion: 1.2.0
+    created: "2026-12-10T20:51:14.762109276Z"
+    description: GraySpace simulates the internet (ISPs, routing, services and customer
+      networks) for cyber ranges on Proxmox.
+    digest: f1abc4711b39518f21084464d89fc6b21e7776b451a70ddd12ce387715b25b9e
+    home: https://github.com/cmu-sei/grayspace
+    name: grayspace
+    sources:
+    - https://github.com/cmu-sei/grayspace
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/grayspace-1.2.1/grayspace-1.2.1.tgz
+    version: 1.2.1
+  - apiVersion: v2
+    appVersion: 1.2.0
     created: "2026-12-10T19:48:27.51976194Z"
     description: GraySpace simulates the internet (ISPs, routing, services and customer
       networks) for cyber ranges on Proxmox.
@@ -11094,4 +11108,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-10T19:48:27.520810747Z"
+generated: "2026-12-10T20:51:14.763013215Z"
