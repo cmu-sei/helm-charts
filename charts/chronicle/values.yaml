@@ -149,11 +149,14 @@ api:
     # when it asks the model.
     #
     # bedrock: AWS Bedrock, called directly. Its two keys are secrets: put Model__Bedrock__AccessKey
-    # and Model__Bedrock__SecretKey in existingSecret, not here. Without them the pod's own AWS
-    # identity is used, such as a role on the service account.
+    # and Model__Bedrock__SecretKey (both, or neither) in existingSecret, not here. Without them the
+    # pod's own AWS identity is used: give it one with serviceAccount.annotations, such as a role's
+    # eks.amazonaws.com/role-arn.
     # Model__Method: bedrock
     # Model__Bedrock__Region: us-east-1
     # Model__Bedrock__Model: us.anthropic.claude-sonnet-5-5
+    # The least a reply may run to on Bedrock, whatever an agent's own limit or Model__MaxTokens
+    # Model__Bedrock__MaxTokens: 4000
     #
     # local: an Ollama server you run
     # Model__Method: local

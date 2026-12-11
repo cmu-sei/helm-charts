@@ -119,3 +119,15 @@ Stops the install when sign-in is set so that everyone is let in, or no one can 
 {{- fail "Authorization__Mode is Local, which needs the first administrator's password: give Authorization__Local__AdminPassword in the Secret api.existingSecret names (or in api.env), or set api.env.Authorization__Mode to Keycloak." }}
 {{- end }}
 {{- end }}
+
+{{/*
+Stops the install when api.env still has the model settings Mission Control no longer reads, which would
+otherwise leave it on the image's development model without a word.
+*/}}
+{{- define "mission-control.checkModel" -}}
+{{- range $key, $_ := .Values.api.env }}
+{{- if or (hasPrefix "ModelServers__" $key) (eq $key "Chronicle__AgentModel") }}
+{{- fail (printf "api.env.%s is no longer read (ModelServers__* and Chronicle__AgentModel are gone). Set Model__Method to bedrock or local, with Model__Bedrock__* or Model__Local__*: see the chart's README." $key) }}
+{{- end }}
+{{- end }}
+{{- end }}

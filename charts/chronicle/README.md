@@ -65,10 +65,11 @@ This sends `/chronicle/api` to the API and the rest of `/chronicle` to the UI. T
 | `Authorization__Local__AdminUsername`, `__AdminPassword` | Local: the first administrator | `admin`, none |
 | `Apps__N__Id`, `__Name`, `__Url` | The header's app switcher. The image lists four apps at development addresses: set all of 0 to 3 | development addresses |
 | `Model__Method` | How the agents' model is reached: `bedrock` (AWS Bedrock, called directly) or `local` (an Ollama server you run) | `local` |
-| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set them in `api.existingSecret`, not in values. Left out, the pod's own AWS identity is used | unset |
+| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set both in `api.existingSecret`, not in values. With neither, the pod's own AWS identity is used: give it one with `serviceAccount.annotations` (a role's `eks.amazonaws.com/role-arn`, for example) | unset |
 | `Model__Bedrock__Region`, `__Model` | Bedrock: the region and the model's id | `us-east-1`, `us.anthropic.claude-sonnet-5-5` |
+| `Model__Bedrock__MaxTokens` | Bedrock: the least a reply may run to, whatever an agent's own limit or `Model__MaxTokens` | `4000` |
 | `Model__Local__Url`, `__Model` | Local: Ollama's address and the model | a development address, `gemma4:26b-32k` |
-| `Model__MaxTokens` | How much an agent may write when it sets no limit of its own | `400` |
+| `Model__MaxTokens` | How much an agent may write when it sets no limit of its own (on Bedrock, no less than `Model__Bedrock__MaxTokens`) | `400` |
 
 Every agent writes with this one model, whatever model its subscriber names.
 

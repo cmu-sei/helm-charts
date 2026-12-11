@@ -69,8 +69,9 @@ This sends `/mission-control/api` to the API and the rest of `/mission-control` 
 | `Chronicle__Token__ClientId`, `__ClientSecret`, `__TokenUrl` | With Chronicle on Keycloak: the service account Mission Control calls it with | unset |
 | `Chronicle__Token__ApiKey` | Or one of Chronicle's `Authorization__ApiKeys` | unset |
 | `Model__Method` | How the assistant's model is reached: `bedrock` (AWS Bedrock, called directly) or `local` (a model server you run) | `local` |
-| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set them in `api.existingSecret`, not in values. Left out, the pod's own AWS identity is used | unset |
+| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set both in `api.existingSecret`, not in values. With neither, the pod's own AWS identity is used: give it one with `serviceAccount.annotations` (a role's `eks.amazonaws.com/role-arn`, for example) | unset |
 | `Model__Bedrock__Region`, `__Model` | Bedrock: the region and the model's id | `us-east-1`, `us.anthropic.claude-sonnet-5-5` |
+| `Model__Bedrock__ContextWindow`, `__MaxTokens` | Bedrock: the model's context window, and the least a reply may run to (a request for more gets more) | `200000`, `16000` |
 | `Model__Local__Url`, `__Model`, `__ContextWindow`, `__ApiKey` | Local: Ollama's address (or any OpenAI-compatible server's), the model, its context window, and the server's key if it wants one | a development address, `gemma4:26b`, `32768`, none |
 | `Model__TimeoutMinutes` | How long an answer may take | `30` |
 | `Enclave__Ghosts__ApiUrl`, `__ClientUrl` | What the range's machines are told about GHOSTS: where NPC clients report, and where to fetch the client | `ghosts-api.range.local` |
