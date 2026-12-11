@@ -31,11 +31,9 @@ api:
     Chronicle__Url: "http://chronicle-api:8080/chronicle"
     Chronicle__UiUrl: "https://crucible.{{ .Release.Namespace }}.example.com/chronicle"
     Chronicle__Token__ClientId: mission-control.service
-    ModelServers__Models__0__Name: sonnet-5.5
-    ModelServers__Models__0__BaseUrl: "http://litellm:4000/v1"
-    ModelServers__Models__0__Model: sonnet-5.5
-    ModelServers__Models__0__ContextWindow: 200000
-    ModelServers__Models__0__ApiKeyEnv: LITELLM_KEY
+    Model__Method: bedrock
+    Model__Bedrock__Region: us-east-1
+    Model__Bedrock__Model: us.anthropic.claude-sonnet-5-5
     Authorization__RequireHttpsMetadata: true
     Apps__0__Id: mission-control
     Apps__0__Name: "It's Mission Control"

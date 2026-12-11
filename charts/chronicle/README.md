@@ -10,7 +10,7 @@ This chart deploys Chronicle's two images: `cmusei/chronicle-api`, which keeps t
 - A persistent volume for the API's `/data` (ReadWriteOnce block storage; SQLite doesn't suit NFS)
 - An ingress controller: the UI calls the API under `api/` at its own address, so both must share one origin
 - Optional: Keycloak, for sign-in through the Crucible realm (`chronicle.ui` client)
-- Optional: an OpenAI-compatible or Ollama model server, for Chronicle's agents
+- Optional: AWS Bedrock or an Ollama server, for Chronicle's agents
 
 ## Installation
 
@@ -42,6 +42,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
   hosts:
     - host: crucible.example.com
   tls:
@@ -63,11 +64,16 @@ This sends `/chronicle/api` to the API and the rest of `/chronicle` to the UI. T
 | `Authorization__ApiKeys__N__Name`, `__Key`, `__Roles__M` | Keys for apps that call Chronicle as themselves (Mission Control, GHOSTS), each 16 characters or more | none |
 | `Authorization__Local__AdminUsername`, `__AdminPassword` | Local: the first administrator | `admin`, none |
 | `Apps__N__Id`, `__Name`, `__Url` | The header's app switcher. The image lists four apps at development addresses: set all of 0 to 3 | development addresses |
-| `Agents__Provider` | `openai` for an OpenAI-compatible server; anything else is Ollama | `ollama` |
-| `Agents__BaseUrl` | The model server, without `/v1` | a development address |
-| `Agents__Model`, `__MaxTokens`, `__ApiKey` | The model, an answer's length, and the server's key | `gemma4:26b-32k`, `400`, none |
+| `Model__Method` | How the agents' model is reached: `bedrock` (AWS Bedrock, called directly) or `local` (an Ollama server you run) | `local` |
+| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set both in `api.existingSecret`, not in values. With neither, the pod's own AWS identity is used: give it one with `serviceAccount.annotations` (a role's `eks.amazonaws.com/role-arn`, for example) | unset |
+| `Model__Bedrock__Region`, `__Model` | Bedrock: the region and the model's id | `us-east-1`, `us.anthropic.claude-sonnet-5-5` |
+| `Model__Bedrock__MaxTokens` | Bedrock: the least a reply may run to, whatever an agent's own limit or `Model__MaxTokens` | `4000` |
+| `Model__Local__Url`, `__Model` | Local: Ollama's address and the model | a development address, `gemma4:26b-32k` |
+| `Model__MaxTokens` | How much an agent may write when it sets no limit of its own (on Bedrock, no less than `Model__Bedrock__MaxTokens`) | `400` |
 
-Chronicle can't call AWS Bedrock itself: put a gateway that speaks the OpenAI protocol, such as LiteLLM, in front of it.
+Every agent writes with this one model, whatever model its subscriber names.
+
+The earlier `Agents__*` settings are no longer read. The chart stops when `api.env` still has them, but it can't see inside `api.existingSecret`: remove them from that Secret too.
 
 ### Secrets
 
@@ -78,7 +84,8 @@ kubectl create secret generic chronicle-secrets \
   --from-literal=Authorization__ApiKeys__0__Name=mission-control \
   --from-literal=Authorization__ApiKeys__0__Key="$(openssl rand -hex 32)" \
   --from-literal=Authorization__ApiKeys__0__Roles__0=Integration \
-  --from-literal=Agents__ApiKey=...
+  --from-literal=Model__Bedrock__AccessKey=... \
+  --from-literal=Model__Bedrock__SecretKey=...
 ```
 
 ### Keycloak

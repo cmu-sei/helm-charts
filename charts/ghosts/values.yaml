@@ -37,6 +37,8 @@ ingress:
     # nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
     # Clients' results and scenario documents can be more than ingress-nginx's 1m
     # nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    # The sign-in callback sets a session cookie bigger than ingress-nginx's 4k header buffer (a 502 without this)
+    # nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
   # The hosts GHOSTS answers on. The paths come from pathBase: apiPaths under it go to the API and
   # the rest to the UI (and Grafana's to Grafana), with the prefix kept (no rewrite).
   # The NPC clients on the range's machines report to the API's /api/client* paths and its

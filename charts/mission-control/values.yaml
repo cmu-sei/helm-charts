@@ -32,13 +32,15 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-    # The assistant's answers stream for as long as the model takes (ModelServers__TimeoutMinutes),
+    # The assistant's answers stream for as long as the model takes (Model__TimeoutMinutes),
     # and mustn't be held back
     # nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
     # nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
     # nginx.ingress.kubernetes.io/proxy-buffering: "off"
     # A scenario's source files are up to 20 MB, more than ingress-nginx's 1m
     # nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    # The sign-in callback sets a session cookie bigger than ingress-nginx's 4k header buffer (a 502 without this)
+    # nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
   # The hosts Mission Control answers on. The paths come from pathBase: apiPaths under it go to the API
   # and the rest to the UI, with the prefix kept (no rewrite).
   hosts:
@@ -101,8 +103,8 @@ api:
     # Keep the chart's claim when the release is uninstalled, so the scenarios aren't lost with it
     keep: true
 
-  # A Secret whose keys are settings, as env's (Chronicle__Token__ClientSecret, LITELLM_KEY, ...), so that
-  # secrets needn't be in values. They override env's.
+  # A Secret whose keys are settings, as env's (Chronicle__Token__ClientSecret, Model__Bedrock__AccessKey,
+  # Model__Bedrock__SecretKey, ...), so that secrets needn't be in values. They override env's.
   existingSecret: ""
 
   # More variables for the API's container, as Kubernetes env and envFrom entries. Templated.
@@ -148,8 +150,6 @@ api:
     # Chronicle__Token__TokenUrl: "https://crucible.example.com/keycloak/realms/crucible/protocol/openid-connect/token"
     # Or, with Chronicle on Local or Keycloak: one of Chronicle's Authorization__ApiKeys
     # Chronicle__Token__ApiKey: ""
-    # The model Chronicle's agents use for the scenarios published; one its model server offers
-    # Chronicle__AgentModel: sonnet-5.5
 
     # What a scenario's machines on the range are told about GHOSTS: where its NPC clients report
     # and where to fetch the client from. Addresses the range's machines reach, not Services';
@@ -161,19 +161,30 @@ api:
     # in the database on the volume.
     # Runs__PollSeconds: 5
 
-    # The model servers the assistant may use, each OpenAI-compatible (a LiteLLM gateway in front
-    # of AWS Bedrock, for example): Mission Control can't call Bedrock itself. BaseUrl includes
-    # /v1. The browser asks through this API, so only this pod needs to reach them.
-    # The image lists three development models (0, 1 and 2). Settings replace them one by one, so
-    # set all three, or people are offered models that aren't there.
-    # ModelServers__TimeoutMinutes: 30
-    # ModelServers__Models__0__Name: sonnet-5.5
-    # ModelServers__Models__0__BaseUrl: "http://litellm:4000/v1"
-    # ModelServers__Models__0__Model: sonnet-5.5
-    # ModelServers__Models__0__ContextWindow: 200000
-    # The name of the variable holding the server's key (not the key): give that variable in
-    # existingSecret or extraEnv
-    # ModelServers__Models__0__ApiKeyEnv: LITELLM_KEY
+    # The model the assistant uses, and how Mission Control reaches it: Model__Method is bedrock
+    # or local. The browser asks through this API, so only this pod needs to reach the model.
+    #
+    # bedrock: AWS Bedrock, called directly. Its two keys are secrets: put Model__Bedrock__AccessKey
+    # and Model__Bedrock__SecretKey (both, or neither) in existingSecret, not here. Without them the
+    # pod's own AWS identity is used: give it one with serviceAccount.annotations, such as a role's
+    # eks.amazonaws.com/role-arn.
+    # Model__Method: bedrock
+    # Model__Bedrock__Region: us-east-1
+    # Model__Bedrock__Model: us.anthropic.claude-sonnet-5-5
+    # The model's context window, and the least a reply may run to (a request for more gets more)
+    # Model__Bedrock__ContextWindow: 200000
+    # Model__Bedrock__MaxTokens: 16000
+    #
+    # local: a model server you run, Ollama or anything else with an OpenAI-compatible API
+    # Model__Method: local
+    # Model__Local__Url: "http://ollama:11434"
+    # Model__Local__Model: gemma4:26b-32k
+    # Model__Local__ContextWindow: 32768
+    # The server's key, if it wants one; better in existingSecret
+    # Model__Local__ApiKey: ""
+    #
+    # How long an answer may take
+    # Model__TimeoutMinutes: 30
 
     # The header's app switcher, in order; an app without a Url isn't shown. The image lists four
     # apps at development addresses (0 to 3). Settings replace them one by one, so set all four.
