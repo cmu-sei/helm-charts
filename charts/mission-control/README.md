@@ -10,7 +10,7 @@ This chart deploys its two images: `cmusei/mission-control-api`, which keeps the
 - A persistent volume for the API's `/data` (ReadWriteOnce block storage; SQLite doesn't suit NFS)
 - An ingress controller: the UI calls the API under `api/` at its own address, so both must share one origin
 - Chronicle, to publish scenarios to
-- An OpenAI-compatible model server, for the assistant
+- AWS Bedrock or a model server you run (Ollama, or anything else with an OpenAI-compatible API), for the assistant
 - Optional: Keycloak, for sign-in through the Crucible realm (`mission-control.ui` and `mission-control.service` clients)
 - Optional: GraySpace, to run scenarios. An administrator connects it in Mission Control with its address and service token.
 
@@ -76,7 +76,7 @@ This sends `/mission-control/api` to the API and the rest of `/mission-control` 
 | `Enclave__Ghosts__ApiUrl`, `__ClientUrl` | What the range's machines are told about GHOSTS: where NPC clients report, and where to fetch the client | `ghosts-api.range.local` |
 | `Apps__N__Id`, `__Name`, `__Url` | The header's app switcher. The image lists four apps at development addresses: set all of 0 to 3 | development addresses |
 
-Mission Control can't call AWS Bedrock itself: put a gateway that speaks the OpenAI protocol, such as LiteLLM, in front of it. The browser asks through Mission Control's API, so only the API's pod needs to reach the model server.
+The browser asks through Mission Control's API, so only the API's pod needs to reach the model.
 
 ### Secrets
 
