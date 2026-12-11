@@ -39,6 +39,8 @@ ingress:
     # nginx.ingress.kubernetes.io/proxy-buffering: "off"
     # A whole record is sent at once, which can be more than ingress-nginx's 1m
     # nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    # The sign-in callback sets a session cookie bigger than ingress-nginx's 4k header buffer (a 502 without this)
+    # nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
   # The hosts Chronicle answers on. The paths come from pathBase: apiPaths under it go to the API
   # and the rest to the UI, with the prefix kept (no rewrite).
   hosts:
@@ -101,8 +103,8 @@ api:
     # Keep the chart's claim when the release is uninstalled, so the records aren't lost with it
     keep: true
 
-  # A Secret whose keys are settings, as env's (Authorization__ApiKeys__0__Key, ...), so that
-  # secrets needn't be in values. They override env's.
+  # A Secret whose keys are settings, as env's (Authorization__ApiKeys__0__Key, Model__Bedrock__AccessKey,
+  # Model__Bedrock__SecretKey, ...), so that secrets needn't be in values. They override env's.
   existingSecret: ""
 
   # More variables for the API's container, as Kubernetes env and envFrom entries. Templated.
@@ -142,16 +144,24 @@ api:
     # Authorization__ApiKeys__0__Key: ""
     # Authorization__ApiKeys__0__Roles__0: Integration
 
-    # The model server Chronicle's agents ask: "openai" for any OpenAI-compatible server (a LiteLLM
-    # gateway in front of AWS Bedrock, for example), anything else for Ollama. Chronicle can't call
-    # Bedrock itself. BaseUrl is without /v1: Chronicle adds v1/chat/completions (or Ollama's api/chat).
-    # Left as the image's defaults, Chronicle starts, and an agent's run fails when it asks the model.
-    # Agents__Provider: openai
-    # Agents__BaseUrl: "http://litellm:4000"
-    # Agents__Model: sonnet-5.5
-    # Agents__MaxTokens: 400
-    # The server's key, sent as a bearer token; better in existingSecret
-    # Agents__ApiKey: ""
+    # The model Chronicle's agents write with, and how Chronicle reaches it: Model__Method is
+    # bedrock or local. Left as the image's defaults, Chronicle starts, and an agent's run fails
+    # when it asks the model.
+    #
+    # bedrock: AWS Bedrock, called directly. Its two keys are secrets: put Model__Bedrock__AccessKey
+    # and Model__Bedrock__SecretKey in existingSecret, not here. Without them the pod's own AWS
+    # identity is used, such as a role on the service account.
+    # Model__Method: bedrock
+    # Model__Bedrock__Region: us-east-1
+    # Model__Bedrock__Model: us.anthropic.claude-sonnet-5-5
+    #
+    # local: an Ollama server you run
+    # Model__Method: local
+    # Model__Local__Url: "http://ollama:11434"
+    # Model__Local__Model: gemma4:26b-32k
+    #
+    # How much an agent may write when it sets no limit of its own
+    # Model__MaxTokens: 400
 
     # The header's app switcher, in order; an app without a Url isn't shown. The image lists four
     # apps at development addresses (0 to 3). Settings replace them one by one, so set all four.

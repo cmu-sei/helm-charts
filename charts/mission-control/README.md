@@ -44,6 +44,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
   hosts:
     - host: crucible.example.com
   tls:
@@ -67,9 +68,11 @@ This sends `/mission-control/api` to the API and the rest of `/mission-control` 
 | `Chronicle__UiUrl` | Chronicle as people open it | a development address |
 | `Chronicle__Token__ClientId`, `__ClientSecret`, `__TokenUrl` | With Chronicle on Keycloak: the service account Mission Control calls it with | unset |
 | `Chronicle__Token__ApiKey` | Or one of Chronicle's `Authorization__ApiKeys` | unset |
-| `Chronicle__AgentModel` | The model Chronicle's agents use for published scenarios | `gemma4:26b` |
-| `ModelServers__Models__N__Name`, `__BaseUrl`, `__Model`, `__ContextWindow`, `__ApiKeyEnv` | The models the assistant may use. `BaseUrl` includes `/v1`; `ApiKeyEnv` names the variable holding the key. The image lists three development models: set all of 0 to 2 | development servers |
-| `ModelServers__TimeoutMinutes` | How long an answer may take | `30` |
+| `Model__Method` | How the assistant's model is reached: `bedrock` (AWS Bedrock, called directly) or `local` (a model server you run) | `local` |
+| `Model__Bedrock__AccessKey`, `__SecretKey` | Bedrock: the two AWS keys. Secrets: set them in `api.existingSecret`, not in values. Left out, the pod's own AWS identity is used | unset |
+| `Model__Bedrock__Region`, `__Model` | Bedrock: the region and the model's id | `us-east-1`, `us.anthropic.claude-sonnet-5-5` |
+| `Model__Local__Url`, `__Model`, `__ContextWindow`, `__ApiKey` | Local: Ollama's address (or any OpenAI-compatible server's), the model, its context window, and the server's key if it wants one | a development address, `gemma4:26b`, `32768`, none |
+| `Model__TimeoutMinutes` | How long an answer may take | `30` |
 | `Enclave__Ghosts__ApiUrl`, `__ClientUrl` | What the range's machines are told about GHOSTS: where NPC clients report, and where to fetch the client | `ghosts-api.range.local` |
 | `Apps__N__Id`, `__Name`, `__Url` | The header's app switcher. The image lists four apps at development addresses: set all of 0 to 3 | development addresses |
 
@@ -82,7 +85,8 @@ Mission Control can't call AWS Bedrock itself: put a gateway that speaks the Ope
 ```bash
 kubectl create secret generic mission-control-secrets \
   --from-literal=Chronicle__Token__ClientSecret=... \
-  --from-literal=LITELLM_KEY=...
+  --from-literal=Model__Bedrock__AccessKey=... \
+  --from-literal=Model__Bedrock__SecretKey=...
 ```
 
 ### Keycloak
