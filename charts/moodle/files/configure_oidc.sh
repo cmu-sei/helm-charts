@@ -30,7 +30,6 @@ wait_for_oidc() {
         $url = getenv("OIDC_CHECK_URL");
         $timeout = (int)getenv("OIDC_CHECK_TIMEOUT");
         $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_NOBODY, true);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
