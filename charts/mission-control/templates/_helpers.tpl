@@ -125,8 +125,8 @@ Stops the install when api.env still has the model settings Mission Control no l
 otherwise leave it on the image's development model without a word.
 */}}
 {{- define "mission-control.checkModel" -}}
-{{- range $key, $_ := .Values.api.env }}
-{{- if or (hasPrefix "ModelServers__" $key) (eq $key "Chronicle__AgentModel") }}
+{{- range $key, $value := .Values.api.env }}
+{{- if and (not (kindIs "invalid" $value)) (or (hasPrefix "ModelServers__" $key) (eq $key "Chronicle__AgentModel")) }}
 {{- fail (printf "api.env.%s is no longer read (ModelServers__* and Chronicle__AgentModel are gone). Set Model__Method to bedrock or local, with Model__Bedrock__* or Model__Local__*: see the chart's README." $key) }}
 {{- end }}
 {{- end }}

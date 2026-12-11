@@ -73,6 +73,8 @@ This sends `/chronicle/api` to the API and the rest of `/chronicle` to the UI. T
 
 Every agent writes with this one model, whatever model its subscriber names.
 
+The earlier `Agents__*` settings are no longer read. The chart stops when `api.env` still has them, but it can't see inside `api.existingSecret`: remove them from that Secret too.
+
 ### Secrets
 
 `api.existingSecret` names a Secret whose keys are settings, so secrets needn't be in values. Its keys override `api.env`'s.

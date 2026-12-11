@@ -79,6 +79,8 @@ This sends `/mission-control/api` to the API and the rest of `/mission-control` 
 
 The browser asks through Mission Control's API, so only the API's pod needs to reach the model.
 
+The earlier `ModelServers__*` and `Chronicle__AgentModel` settings, and the `LITELLM_KEY` variable, are no longer read. The chart stops when `api.env` still has them, but it can't see inside `api.existingSecret`: remove them from that Secret too.
+
 ### Secrets
 
 `api.existingSecret` names a Secret whose keys are settings, and any other variables the API should have, so secrets needn't be in values. Its keys override `api.env`'s.

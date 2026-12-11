@@ -125,8 +125,8 @@ Stops the install when api.env still has the model settings Chronicle no longer 
 otherwise leave it on the image's development model without a word.
 */}}
 {{- define "chronicle.checkModel" -}}
-{{- range $key, $_ := .Values.api.env }}
-{{- if hasPrefix "Agents__" $key }}
+{{- range $key, $value := .Values.api.env }}
+{{- if and (not (kindIs "invalid" $value)) (hasPrefix "Agents__" $key) }}
 {{- fail (printf "api.env.%s is no longer read (Agents__* are gone). Set Model__Method to bedrock or local, with Model__Bedrock__* or Model__Local__*: see the chart's README." $key) }}
 {{- end }}
 {{- end }}
