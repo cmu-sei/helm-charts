@@ -44,3 +44,8 @@ platformSeed:
     proxmox:
       lab:
         api_token: "terraform@pve!grayspace=00000000-0000-0000-0000-000000000000"
+mgmtTunnel:
+  enabled: true
+  server: wss://pve1.example.com:443
+  secret: 0123456789abcdef0123456789abcdef
+  extraArgs: ["--http-proxy", "proxy.example.com:3128"]

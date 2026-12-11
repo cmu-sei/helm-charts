@@ -1,5 +1,9 @@
-# The seed and the volume from existing objects, no seed in values
+# The seed, the volume and the tunnel's secret from existing objects, no seed in values
 storage:
   existing: grayspace-data
 platformSeed:
   existingSecret: grayspace-seed
+mgmtTunnel:
+  enabled: true
+  server: wss://pve1.example.com:443
+  existingSecret: grayspace-mgmt-tunnel

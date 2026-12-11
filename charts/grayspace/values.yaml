@@ -105,6 +105,31 @@ existingSecret: ""
 extraEnv: []
 extraEnvFrom: []
 
+# A tunnel into a Proxmox cluster's management network over HTTPS, for a server that reaches the
+# cluster only on 443 while Ansible needs SSH to its guests, and the UI their Prometheus and
+# desktops: wstunnel's client in a second container, as SOCKS5 on 127.0.0.1:port, through a wstunnel
+# server on the management network behind the cluster's HTTPS front end. GraySpace uses it once the
+# Proxmox connection's management_proxy is socks5://127.0.0.1:<port> (the README, Management
+# network through a tunnel).
+mgmtTunnel:
+  enabled: false
+  image: ghcr.io/erebe/wstunnel:v11.1.0
+  # The wstunnel server, through the front end: wss://pve.example.com:443
+  server: ""
+  port: 1080
+  # The path prefix the server allows (its restrictions' PathPrefix), which acts as its password.
+  # Or existingSecret: a Secret with it in the key secret
+  secret: ""
+  existingSecret: ""
+  # More client options, e.g. ["--http-proxy", "proxy.example.com:3128"] or ["--tls-verify-certificate"]
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
 # Connections to make on start, so admins needn't make them in Admin > Platform (GraySpace's
 # docs/deployments.md, Seeding connections). Each connection is made once; after that it is the
 # admins', and one they delete stays deleted.
