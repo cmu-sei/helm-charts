@@ -7519,6 +7519,20 @@ entries:
   moodle:
   - apiVersion: v2
     appVersion: 5.2.4
+    created: "2026-12-11T20:08:41.084950046Z"
+    description: Moodle is an open source Learning Management System.
+    digest: b37a85cb5a08ca8a4d6970f3b44c28b90973eeb54c6b9b0f575583c4778e60a8
+    home: https://moodle.org/
+    name: moodle
+    sources:
+    - https://github.com/moodle/moodle
+    - https://github.com/erseco/alpine-moodle
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/moodle-0.5.1/moodle-0.5.1.tgz
+    version: 0.5.1
+  - apiVersion: v2
+    appVersion: 5.2.4
     created: "2026-12-01T18:28:44.584442545Z"
     description: Moodle is an open source Learning Management System.
     digest: b1664d2e59807d2604a5fac5d5db2b1ad4df49ce8d9c349a4522918d5a51c89e
@@ -11151,4 +11165,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-11T17:53:16.355708753Z"
+generated: "2026-12-11T20:08:41.08599405Z"
