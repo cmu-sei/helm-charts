@@ -12,6 +12,31 @@ spec:
     {{- if .Values.postgresql.persistence.storageClass }}
     storageClass: {{ .Values.postgresql.persistence.storageClass }}
     {{- end }}
+  {{- $parameters := deepCopy (.Values.postgresql.parameters | default dict) }}
+  {{- $maxConnections := .Values.postgresql.maxConnections }}
+  {{- $maxConnectionsError := "postgresql.maxConnections must be a whole number between 10 and 262143 (leave it unset for PostgreSQL's default)" }}
+  {{- if not (or (kindIs "invalid" $maxConnections) (eq (toString $maxConnections) "")) }}
+  {{- if kindIs "float64" $maxConnections }}
+  {{- if ne $maxConnections (floor $maxConnections) }}
+  {{- fail $maxConnectionsError }}
+  {{- end }}
+  {{- $maxConnections = printf "%.0f" $maxConnections }}
+  {{- end }}
+  {{- if not (regexMatch "^[1-9][0-9]*$" (toString $maxConnections)) }}
+  {{- fail $maxConnectionsError }}
+  {{- end }}
+  {{- if or (gt (len (toString $maxConnections)) 6) (lt (atoi (toString $maxConnections)) 10) (gt (atoi (toString $maxConnections)) 262143) }}
+  {{- fail $maxConnectionsError }}
+  {{- end }}
+  {{- $_ := set $parameters "max_connections" (toString $maxConnections) }}
+  {{- end }}
+  {{- if $parameters }}
+  postgresql:
+    parameters:
+      {{- range $key, $value := $parameters }}
+      {{ $key }}: {{ $value | quote }}
+      {{- end }}
+  {{- end }}
   superuserSecret:
     name: {{ .Release.Name }}-postgresql
   bootstrap:
@@ -40,4 +65,26 @@ spec:
           name: {{ $.Release.Name }}-db-{{ .name | replace "_" "-" }}
       {{- end }}
       {{- end }}
+{{- if .Values.postgresql.pooler.enabled }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: {{ .Release.Name }}-postgresql-pooler
+  labels:
+    {{- include "crucible-infra.labels" . | nindent 4 }}
+spec:
+  cluster:
+    name: {{ .Release.Name }}-postgresql
+  instances: {{ .Values.postgresql.pooler.instances | default 1 }}
+  type: rw
+  pgbouncer:
+    poolMode: {{ .Values.postgresql.pooler.poolMode | default "transaction" }}
+    {{- with .Values.postgresql.pooler.parameters }}
+    parameters:
+      {{- range $key, $value := . }}
+      {{ $key }}: {{ $value | quote }}
+      {{- end }}
+    {{- end }}
+{{- end }}
 {{- end }}

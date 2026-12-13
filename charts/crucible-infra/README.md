@@ -129,6 +129,12 @@ This chart deploys PostgreSQL using the [CloudNativePG](https://cloudnative-pg.i
 | `postgresql.instances` | Number of PostgreSQL instances | `1` |
 | `postgresql.persistence.size` | Size of database storage | `1Gi` |
 | `postgresql.persistence.storageClass` | Storage class for database volumes | `null` |
+| `postgresql.maxConnections` | PostgreSQL `max_connections`; unset uses PostgreSQL's default of 100; otherwise 10 to 262143. Overrides `max_connections` in `postgresql.parameters`. Changing it restarts PostgreSQL | `null` |
+| `postgresql.parameters` | Map of any other PostgreSQL settings | `{}` |
+| `postgresql.pooler.enabled` | Run a PgBouncer pooler in front of PostgreSQL | `false` |
+| `postgresql.pooler.instances` | Number of PgBouncer pods | `1` |
+| `postgresql.pooler.poolMode` | PgBouncer pool mode (`transaction` or `session`) | `transaction` |
+| `postgresql.pooler.parameters` | PgBouncer settings. `default_pool_size` applies to each database and user pair on each PgBouncer pod, so the pooler can open up to `instances` × databases × `default_pool_size` server connections | `max_client_conn: "5000"`, `default_pool_size: "5"` |
 | `postgresql.databases` | List of databases and users to create | See [Database Provisioning](#database-provisioning) |
 
 **Password Management**: The PostgreSQL superuser password is automatically generated on first install and persisted using the `helm.sh/resource-policy: keep` annotation. The password will be maintained across chart upgrades. Additionally, each database user gets its own secret. To retrieve the superuser password:
@@ -144,6 +150,28 @@ kubectl get secret crucible-infra-db-alloy -o jsonpath='{.data.password}' | base
 ```
 
 **Postgres password(s) should be properly managed by kubernetes secrets in production deployments.**
+
+#### Connection Pooling
+
+All Crucible APIs, Keycloak and Moodle share this one server, and PostgreSQL's default `max_connections` is 100. Two settings help:
+
+- `postgresql.maxConnections` raises the server limit.
+- `postgresql.pooler.enabled: true` adds a [PgBouncer](https://www.pgbouncer.org/) pooler managed by CloudNativePG (see [CNPG connection pooling](https://cloudnative-pg.io/docs/current/connection_pooling)). Many app connections share a few server connections, so a burst from one app no longer uses up slots the others need.
+
+Keep `maxConnections` above `instances` × databases × `default_pool_size` plus what direct clients (Keycloak, Moodle, pgAdmin) use. With the defaults and 13 databases that is 65, which leaves about 30 slots of PostgreSQL's default 100 for direct clients, so raise `maxConnections` (for example to 200 or more) when you enable the pooler. Quote numeric values in `postgresql.parameters` and `postgresql.pooler.parameters` so large numbers aren't rendered as `1e+06`.
+
+Each database gets `default_pool_size` server connections per pooler pod, and extra requests wait in PgBouncer. If a busy API (Player, Gameboard) queues during a burst, raise `default_pool_size` and `maxConnections` together. `max_client_conn` is the most client connections PgBouncer accepts; Npgsql pools of up to 100 connections per pod from every API count toward it.
+
+The pooler is reachable at `<release>-postgresql-pooler` (for example `crucible-infra-postgresql-pooler`) on port 5432, with the same per-database users and passwords. To use it, set an app's `database.host` in `crucible-apps` to that service name.
+
+```yaml
+postgresql:
+  maxConnections: 300
+  pooler:
+    enabled: true
+```
+
+In `transaction` mode, features that need one server session across statements don't work through the pooler: advisory locks, `LISTEN/NOTIFY` and session-level `SET`. Keep Keycloak and Moodle on `<release>-postgresql-rw`, and test each API before moving it. Running schema migrations through the pooler is untested.
 
 #### Database Provisioning
 
