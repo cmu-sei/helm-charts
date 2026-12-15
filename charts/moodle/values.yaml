@@ -162,7 +162,7 @@ moodle:
   ## with extraVolumes and extraVolumeMounts; path and url are exclusive, and version is optional:
   ##     - name: mod_example
   ##       path: /opt/plugins/mod_example.zip
-  ## The tree is replaced whenever the file's sha256 differs from the one it was placed from.
+  ## The tree is replaced whenever the file's sha256, or its path, differs from the one it was placed from.
   ##
   ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only, never one placed from a path);
   ## the last archive placed, from the plugin cache (see persistence.plugincache); skipping the
