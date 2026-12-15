@@ -206,8 +206,34 @@ function query_pluginfo($component, $query) {
 
 // The cache holds the last archive placed for each declaration, so a source that is down
 // at boot does not stop the pod. It is best effort: nothing here fails the run.
-function cache_key($component, $url, $version, $branch) {
-    return $component . '-' . substr(hash('sha256', json_encode([$url, $version, $branch])), 0, 16);
+// A path declaration is keyed by the file's content too, since the file can change under one path.
+function cache_key($component, $url, $version, $branch, $path = '', $sha256 = '') {
+    $parts = ($path === '') ? [$url, $version, $branch] : [$url, $version, $branch, $path, $sha256];
+    return $component . '-' . substr(hash('sha256', json_encode($parts)), 0, 16);
+}
+
+// The entry stored most recently for a path declaration, whatever the file held then: with the
+// file missing there is no content to key on.
+function cache_find_path($cache, $component, $path, $version) {
+    if ($cache === '' || !is_dir($cache)) {
+        return null;
+    }
+    $found = null;
+    $newest = -1;
+    foreach ((glob("$cache/*.json") ?: []) as $metafile) {
+        $meta = json_decode((string)@file_get_contents($metafile), true);
+        if (!is_array($meta) || ($meta['component'] ?? '') !== $component || ($meta['path'] ?? '') !== $path) {
+            continue;
+        }
+        if ($version !== '' && bccomp_str((string)($meta['version'] ?? ''), $version) !== 0) {
+            continue;
+        }
+        if ((int)($meta['stored'] ?? 0) > $newest) {
+            $newest = (int)($meta['stored'] ?? 0);
+            $found = pathinfo($metafile, PATHINFO_FILENAME);
+        }
+    }
+    return $found;
 }
 
 function cache_lookup($cache, $component, $key) {
@@ -354,13 +380,26 @@ foreach ($plugins as $index => $entry) {
     $component = (string)$entry['name'];
     $url       = isset($entry['url']) ? trim((string)$entry['url']) : '';
     $version   = isset($entry['version']) ? trim((string)$entry['version']) : '';
+    $path      = isset($entry['path']) ? trim((string)$entry['path']) : '';
     $optional  = $entry['optional'] ?? false;
     if (!is_bool($optional)) {
         fail($component, 'optional must be true or false');
     }
-    $floats = ($url === '' && $version === '');
+    if ($path !== '' && $url !== '') {
+        fail($component, 'path and url are both set; give one source: path places a zip archive from the pod, url downloads one');
+    }
+    if ($path !== '' && $path[0] !== '/') {
+        fail($component, "path '$path' is not an absolute path to a zip archive inside the pod");
+    }
+    // A path declaration never floats: the file is the source, whatever version it holds.
+    $floats = ($url === '' && $path === '' && $version === '');
+    // The file's content decides whether a path declaration is already in place; null when it cannot be read.
+    $sha256 = null;
+    if ($path !== '' && is_file($path) && is_readable($path)) {
+        $sha256 = hash_file('sha256', $path) ?: null;
+    }
     // A floating plugin follows the Moodle branch, so a cached copy for another branch is not reused.
-    $key = cache_key($component, $url, $version, $floats ? $apibranch : '');
+    $key = cache_key($component, $url, $version, $floats ? $apibranch : '', $path, (string)$sha256);
     $current[$component] = $key;
     $optionals[$component] = $optional;
 
@@ -392,15 +431,22 @@ foreach ($plugins as $index => $entry) {
     }
 
     // An explicit pin the disk already satisfies needs no network at all, but only when it
-    // came from the same place: a changed url with an unchanged version must still be fetched.
+    // came from the same place: a changed url with an unchanged version must still be fetched,
+    // and so must a tree placed from a path.
     $disk = ondisk_version($target);
-    if ($version !== '' && $disk !== null && bccomp_str($disk, $version) === 0) {
-        $marker = source_marker($target);
-        if ($marker === null || ($marker['url'] ?? '') === $url) {
+    $marker = source_marker($target);
+    if ($path === '' && $version !== '' && $disk !== null && bccomp_str($disk, $version) === 0) {
+        if ($marker === null || (($marker['url'] ?? '') === $url && ($marker['path'] ?? '') === '')) {
             info("$component already on disk at $version, skipping");
             continue;
         }
-        info("$component is on disk at $version but its url changed, replacing");
+        info("$component is on disk at $version but its source changed, replacing");
+    }
+    // A path declaration is in place only when the tree came from a file with the same content.
+    if ($path !== '' && $sha256 !== null && $disk !== null && $marker !== null
+            && ($marker['sha256'] ?? '') === $sha256 && ($version === '' || bccomp_str($disk, $version) === 0)) {
+        info("$component already on disk from $path (sha256 " . substr($sha256, 0, 12) . "), skipping");
+        continue;
     }
 
     if ($floats && $branch === '') {
@@ -410,7 +456,19 @@ foreach ($plugins as $index => $entry) {
     $zip = "$staging/$component.zip";
     $fromcache = false;
     try {
-        if ($url !== '') {
+        if ($path !== '') {
+            if ($sha256 === null) {
+                throw new fetch_failed("$path does not exist or is not a readable file");
+            }
+            if (!@copy($path, $zip)) {
+                throw new fetch_failed("cannot copy $path into $zip");
+            }
+            // The copy is what gets placed, so its hash is the one recorded.
+            $sha256 = hash_file('sha256', $zip);
+            $key = cache_key($component, $url, $version, '', $path, $sha256);
+            $current[$component] = $key;
+            info("$component <- $path (sha256 " . substr($sha256, 0, 12) . ')');
+        } else if ($url !== '') {
             $downloadurl = $url;
             $md5 = null;
         } else if ($version !== '') {
@@ -428,13 +486,15 @@ foreach ($plugins as $index => $entry) {
             info("$component floats: resolved to version {$resolved['version']} on branch $apibranch");
         }
 
-        info("$component <- $downloadurl");
-        http_get($component, $downloadurl, $zip);
+        if ($path === '') {
+            info("$component <- $downloadurl");
+            http_get($component, $downloadurl, $zip);
 
-        if ($md5 !== null && $md5 !== '') {
-            $actual = md5_file($zip);
-            if ($actual !== $md5) {
-                throw new fetch_failed("checksum mismatch: expected $md5, got $actual");
+            if ($md5 !== null && $md5 !== '') {
+                $actual = md5_file($zip);
+                if ($actual !== $md5) {
+                    throw new fetch_failed("checksum mismatch: expected $md5, got $actual");
+                }
             }
         }
     } catch (fetch_failed $e) {
@@ -442,6 +502,11 @@ foreach ($plugins as $index => $entry) {
             // Any version satisfies a floating declaration, so the tree already there serves.
             info("$component: warning: {$e->getMessage()}; keeping version $disk already on disk");
             continue;
+        }
+        if ($path !== '' && $sha256 === null) {
+            // The file is gone, so the last archive placed from this path is the fallback.
+            $key = cache_find_path($cache, $component, $path, $version) ?? $key;
+            $current[$component] = $key;
         }
         $cached = cache_lookup($cache, $component, $key);
         if ($cached !== null) {
@@ -466,7 +531,7 @@ foreach ($plugins as $index => $entry) {
     }
     $archive = new ZipArchive();
     if ($archive->open($zip) !== true) {
-        fail($component, "cannot open the " . ($fromcache ? 'cached' : 'downloaded') . " archive as a zip");
+        fail($component, "cannot open the " . ($fromcache ? 'cached' : ($path !== '' ? "local ($path)" : 'downloaded')) . " archive as a zip");
     }
     if (!$archive->extractTo($extract)) {
         $archive->close();
@@ -504,10 +569,15 @@ foreach ($plugins as $index => $entry) {
     if ($version !== '' && bccomp_str($placed, $version) !== 0) {
         fail($component, "moodle.plugins declares version $version and the archive is $placed");
     }
-    @file_put_contents("$target/" . SOURCE_MARKER, json_encode(['url' => $url, 'version' => $placed]) . "\n");
+    $source = ['url' => $url, 'version' => $placed];
+    if ($path !== '') {
+        // From the cache this is the hash of the archive placed, which the file no longer has.
+        $source += ['path' => $path, 'sha256' => $fromcache ? hash_file('sha256', $zip) : $sha256];
+    }
+    @file_put_contents("$target/" . SOURCE_MARKER, json_encode($source) . "\n");
     info("$component placed at $target (version $placed" . ($fromcache ? ', from the cache' : '') . ')');
     if (!$fromcache) {
-        cache_store($cache, $component, $key, $zip, ['component' => $component, 'url' => $url, 'version' => $placed]);
+        cache_store($cache, $component, $key, $zip, ['component' => $component] + $source);
     }
     @unlink($zip);
 }

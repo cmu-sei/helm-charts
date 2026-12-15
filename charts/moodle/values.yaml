@@ -158,6 +158,12 @@ moodle:
   ##       url: https://example.org/moodle-plugins/qtype_mojomatch_2026060800.zip
   ##       version: "2026060800"
   ##
+  ## path places a zip archive from a file inside the pod instead, with no network. Mount it
+  ## with extraVolumes and extraVolumeMounts; path and url are exclusive, and version is optional:
+  ##     - name: mod_example
+  ##       path: /opt/plugins/mod_example.zip
+  ## The tree is replaced whenever the file's sha256 differs from the one it was placed from.
+  ##
   ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only);
   ## the last archive placed, from the plugin cache (see persistence.plugincache); skipping the
   ## plugin if it is marked optional: true and not yet installed. Anything else stops the pod.

@@ -93,14 +93,15 @@ for chart_dir in $charts; do
         fi
     fi
 
-    # A chart may also ship a script that runs its init scripts on the real image under Docker.
-    if [[ "$chart_failed" == "false" && -x "$chart_dir/ci/init-script-test.sh" ]]; then
-        echo "--- init script tests"
-        if ! "$chart_dir/ci/init-script-test.sh"; then
-            echo "::error file=$chart_dir/ci/init-script-test.sh::init script tests failed for $chart_dir"
+    # A chart may also ship scripts, ci/*-test.sh, that run its own scripts on the real image under Docker.
+    for test_script in "$chart_dir"/ci/*-test.sh; do
+        [[ "$chart_failed" == "false" && -x "$test_script" ]] || continue
+        echo "--- $(basename "$test_script" .sh)"
+        if ! "$test_script"; then
+            echo "::error file=$test_script::$(basename "$test_script") failed for $chart_dir"
             chart_failed=true
         fi
-    fi
+    done
 
     echo "::endgroup::"
     [[ "$chart_failed" == "true" ]] && failed_charts+=("$chart_dir")
