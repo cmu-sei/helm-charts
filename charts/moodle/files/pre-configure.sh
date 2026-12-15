@@ -20,24 +20,6 @@ if ! grep -q alternative_component_cache /var/www/html/config.php; then
   echo "[ERROR]   \$CFG->alternative_component_cache = \"/var/www/moodledata/localcache/core_component.php\";" >&2;
   exit 1;
 fi
-{{- if .moodle.lockConfig }}
-if ! awk '/lock_config\.php/ && !l { l = NR } /require_once.*lib\/setup\.php/ && !s { s = NR } END { exit !(l && (!s || l < s)) }' /var/www/html/config.php; then
-  echo "[ERROR] moodle.lockConfig is true and the config.php supplied through readOnlyDirroot.secret.name" >&2;
-  echo "[ERROR] does not load the lock before lib/setup.php, so every moodle.config setting would stay" >&2;
-  echo "[ERROR] editable in the admin pages while the pod stays Ready." >&2;
-  echo "[ERROR] Add this line to your config.php, before require_once(__DIR__ . '/lib/setup.php'):" >&2;
-  echo "[ERROR]   require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig" >&2;
-  exit 1;
-fi
-{{- else }}
-if grep -q 'lock_config\.php' /var/www/html/config.php; then
-  echo "[ERROR] moodle.lockConfig is false and the config.php supplied through readOnlyDirroot.secret.name" >&2;
-  echo "[ERROR] still loads /opt/sei/custom-scripts/lock_config.php. The chart ships that file only while" >&2;
-  echo "[ERROR] moodle.lockConfig is true, so every request would fail on the missing file." >&2;
-  echo "[ERROR] Either remove the lock_config.php line from your config.php, or set moodle.lockConfig=true." >&2;
-  exit 1;
-fi
-{{- end }}
 {{- if .redis.host }}
 if ! grep -q "session_handler_class" /var/www/html/config.php || ! grep -q "session_redis_host" /var/www/html/config.php; then
   echo "[ERROR] moodle.redis.host is set and the config.php supplied through" >&2;
@@ -58,8 +40,8 @@ fi
 {{- end }}
 {{- if and (not .codeVolume) (not .moodle.lockConfig) }}
 # moodle.lockConfig is off. A config.php that outlives the pod (persistence.moodle) can still carry
-# the line an earlier release added, and the file it loads is no longer shipped, so every PHP call
-# from here on, the install and upgrade checks included, would fail. Drop it before any of them.
+# the line an earlier release added. It is inert without the lock's environment; drop it anyway, so
+# the file says what the release does.
 if [ -f /var/www/html/config.php ] && grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
   sed -i '/\/\/ moodle\.lockConfig$/d' /var/www/html/config.php;
   chmod 0444 /var/www/html/config.php;

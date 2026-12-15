@@ -335,10 +335,16 @@ Validate required values for Moodle deployment
 {{- $oidcCfg := $moodle.oidc | default dict -}}
 {{- if and $moodle.lockConfig $oidcCfg.enabled }}
 {{- $lockedCore := fromJsonArray (include "moodle.config.lockedCore" .) }}
-{{- range $name := list "curlsecurityallowedport" "curlsecurityblockedhosts" "siteadmins" }}
+{{- $oidcWrites := list "curlsecurityallowedport" "siteadmins" }}
+{{- if $oidcCfg.disableCurlSecurityBlockedHosts }}{{- $oidcWrites = append $oidcWrites "curlsecurityblockedhosts" }}{{- end }}
+{{- range $name := $oidcWrites }}
 {{- if has $name $lockedCore }}
 {{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.%s, and moodle.oidc.enabled=true writes that setting at boot (configure_oidc.sh, through admin/cli/cfg.php). cfg.php refuses to change a setting defined in config.php, so the OIDC step and the pod would fail on every boot.\n  Either:\n  1. Remove %s from moodle.config.core and let the OIDC setup manage it\n  2. Set moodle.lockConfig=false\n  3. Set moodle.oidc.enabled=false" $name $name) }}
 {{- end }}
+{{- end }}
+{{- $auth := index ((index (fromYaml (tpl (toYaml ($moodle.config | default dict)) .)) "core") | default dict) "auth" }}
+{{- if and $auth (not (kindIs "map" $auth)) (not (has "oauth2" (splitList "," (toString $auth)))) }}
+{{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.auth to %q, which does not include oauth2, and moodle.oidc.enabled=true. The OIDC setup enables oauth2 in the database, but the locked value wins, so the site would show no OIDC login while every pod stays Ready.\n  Either:\n  1. Add oauth2 to moodle.config.core.auth\n  2. Remove auth from moodle.config.core and let the OIDC setup manage it\n  3. Set moodle.lockConfig=false" (toString $auth)) }}
 {{- end }}
 {{- end }}
 

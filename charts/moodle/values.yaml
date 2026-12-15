@@ -248,7 +248,7 @@ moodle:
   ## defined in config.php, so Moodle uses it on every request and the admin
   ## pages show it read-only. All or nothing. moodle.config is still written
   ## with set_config() at boot, so turning this off leaves the values in place,
-  ## editable. enabledPlugins, preset and oidc are not covered.
+  ## editable. enabledPlugins, preset, oidc and postConfigureCommands are not covered.
   lockConfig: false
 
   ## Additional Settings

@@ -38,9 +38,8 @@ data:
   setup_environment.php: {{ .Files.Get "files/setup_environment.php" | quote }}
   place_plugins.php: {{ .Files.Get "files/place_plugins.php" | quote }}
   key.svg: {{ .Files.Get "files/key.svg" | quote }}
-  {{- if $moodle.lockConfig }}
+  # Shipped even with the lock off, so a pod that started with it keeps working until it is replaced.
   lock_config.php: {{ .Files.Get "files/lock_config.php" | quote }}
-  {{- end }}
   {{- with $moodle.plugins }}
   plugins.json: {{ toJson (fromYamlArray (tpl (toYaml .) $)) | quote }}
   {{- end }}

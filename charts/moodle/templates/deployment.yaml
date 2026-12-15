@@ -19,7 +19,7 @@
 {{- if $moodle.config }}
 {{- $configSplit = fromYaml (include "moodle.config.split" $) }}
 {{- end }}
-{{- $postConfigure := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.plugins $moodle.enabledPlugins $presetWanted (not $codeVolume) ($moodle.redis | default dict).host }}
+{{- $postConfigure := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.lockConfig $moodle.plugins $moodle.enabledPlugins $presetWanted (not $codeVolume) ($moodle.redis | default dict).host }}
 {{- $multiPod := or (gt (.Values.replicaCount | default 1 | int) 1) $autoscaling.enabled }}
 {{- $rollingUpdate := eq ((.Values.updateStrategy | default dict).type | default "RollingUpdate") "RollingUpdate" }}
 {{- $maxPods := ternary ($autoscaling.maxReplicas | default 3 | int) (.Values.replicaCount | default 1 | int) (eq ($autoscaling.enabled | default false) true) }}
@@ -761,10 +761,11 @@ spec:
                 {{- end }}
                 {{- if $moodle.lockConfig }}
                 # System: Load moodle.lockConfig from config.php, once, just before lib/setup.php.
-                # update_or_add_config_value writes only "$key = value;", so this is its own sed;
-                # pre-configure.sh removes the line again when lockConfig is turned off.
+                # update_or_add_config_value writes only "$key = value;", so this is its own sed.
+                # The line is inert in a pod without the lock's environment, such as one from an
+                # older chart; pre-configure.sh removes it when lockConfig is turned off.
                 if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
-                  sed -i "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig" /var/www/html/config.php
+                  sed -i "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig" /var/www/html/config.php
                   if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
                     echo "[ERROR] moodle.lockConfig is true and config.php has no require_once of lib/setup.php to load the lock before" >&2
                     exit 1
@@ -772,6 +773,21 @@ spec:
                   chmod 0444 /var/www/html/config.php
                 fi
                 {{- end }}
+                {{- end }}
+                {{- if $moodle.lockConfig }}
+                # System: Check that config.php loads moodle.lockConfig, and before lib/setup.php
+                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); require "/var/www/html/config.php"; exit(3);' && lock_rc=0 || lock_rc=$?
+                if [ "$lock_rc" -eq 3 ]; then
+                  echo "[ERROR] moodle.lockConfig is true and config.php does not load the lock, so every moodle.config" >&2
+                  echo "[ERROR] setting would stay editable in the admin pages while the pod stays Ready." >&2
+                  echo "[ERROR] With your own config.php (readOnlyDirroot.secret.name), add this line to it, before" >&2
+                  echo "[ERROR] require_once(__DIR__ . '/lib/setup.php'):" >&2
+                  echo "[ERROR]   if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig" >&2
+                  exit 1
+                elif [ "$lock_rc" -ne 0 ]; then
+                  echo "[ERROR] moodle.lockConfig could not define moodle.config in config.php; see the error above" >&2
+                  exit 1
+                fi
                 {{- end }}
                 {{- if $moodle.plugins }}
                 # System: Refuse to serve without an installed plugin that could not be fetched
@@ -845,6 +861,21 @@ spec:
             - name: OIDC_WAIT_INTERVAL
               value: {{ $oidc.waitInterval | quote }}
             {{- end }}
+          {{- if $moodle.lockConfig }}
+            # Read by lock_config.php on every request. Env is fixed for the pod's life, so a pod keeps
+            # the settings it started with while kubelet refreshes the mounted files under it.
+            - name: MOODLE_LOCKCONFIG_VALUES
+              {{- if $configSplit.plain }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "moodle.settings.secretName" $ }}
+                  key: config.json
+              {{- else }}
+              value: "{}"
+              {{- end }}
+            - name: MOODLE_LOCKCONFIG_REFS
+              value: {{ toJson ($configSplit.refs | default list) | quote }}
+          {{- end }}
           {{- if $configSplit.refs }}
           {{- range $configSplit.refs }}
             - name: {{ .env }}

@@ -8,52 +8,65 @@
 // lib/setup.php snapshots $CFG into $CFG->config_php_settings and keeps
 // $CFG->forced_plugin_settings, which is why this must run before it.
 //
-// The two files are the ones the chart already mounts on the Moodle container (deployment.yaml):
-//   /opt/sei/config-values/config.json        the config-values volume, plain values
-//   /opt/sei/custom-scripts/config-secrets.json the chart-scripts volume, Secret references,
-//                                              whose values arrive as MOODLE_CFGSECRET_n env vars
-// The chart renders each file exactly when it mounts it, so an absent file means that kind of
-// setting is not in moodle.config. A file that is present and unreadable, or a reference whose
-// variable is unset, fails the request instead of serving with the lock silently off.
+// The inputs are environment variables, which are fixed when the pod starts, so a pod keeps the
+// settings it started with while kubelet refreshes mounted ConfigMaps and Secrets under it:
+//   MOODLE_LOCKCONFIG_VALUES  moodle.config's plain values, by component (the settings Secret)
+//   MOODLE_LOCKCONFIG_REFS    its Secret references: which MOODLE_CFGSECRET_n holds which setting
+// Anything missing or malformed fails the request instead of serving with the lock off.
+//
+// Defining MOODLE_LOCKCONFIG_PREFLIGHT before loading config.php makes this report and exit, which
+// is how the boot checks that config.php loads it, and before lib/setup.php.
 (function () {
     global $CFG;
-    $lock = function (string $component, string $name, $value) use (&$CFG) {
+    if (defined('MOODLE_LOCKCONFIG_LOADED')) {
+        return; // a second require of the same file
+    }
+    if (isset($CFG->config_php_settings)) {
+        throw new \RuntimeException('lockConfig: loaded after lib/setup.php; config.php must load it before');
+    }
+    $env = function (string $name) {
+        $data = json_decode((string) getenv($name), true);
+        if (!is_array($data)) {
+            throw new \RuntimeException("lockConfig: $name is not set or not JSON");
+        }
+        return $data;
+    };
+    $settings = [];
+    foreach ($env('MOODLE_LOCKCONFIG_VALUES') as $component => $values) {
+        foreach ((array) $values as $name => $value) {
+            $settings[] = [(string) $component, (string) $name, $value];
+        }
+    }
+    foreach ($env('MOODLE_LOCKCONFIG_REFS') as $ref) {
+        $value = getenv($ref['env']);
+        if ($value === false) {
+            throw new \RuntimeException("lockConfig: {$ref['env']} is not set");
+        }
+        $settings[] = [$ref['plugin'], $ref['name'], $value];
+    }
+    foreach ($settings as [$component, $name, $value]) {
         if (is_bool($value)) {
             $value = $value ? '1' : '0'; // as setup_environment.php set_configs() stores it
         }
         if (!is_scalar($value)) {
             throw new \RuntimeException("lockConfig: $component/$name is not a scalar");
         }
-        $value = (string) $value; // settings from the database are always strings
+        // config.php's own definition wins without the lock, so the lock must not replace it:
+        // the chart's safeguards such as disableupdateautodeploy are set there.
+        $defined = ($component === 'core') ? property_exists($CFG, $name)
+            : isset($CFG->forced_plugin_settings[$component][$name]);
+        if ($defined) {
+            throw new \RuntimeException("lockConfig: $component/$name is already defined in config.php; remove it from moodle.config");
+        }
         if ($component === 'core') {
-            $CFG->$name = $value;
+            $CFG->$name = (string) $value; // settings from the database are always strings
         } else {
-            $CFG->forced_plugin_settings[$component][$name] = $value;
-        }
-    };
-    $read = function (string $file) {
-        $data = json_decode((string) @file_get_contents($file), true);
-        if (!is_array($data)) {
-            throw new \RuntimeException("lockConfig: cannot read $file");
-        }
-        return $data;
-    };
-    $plain = '/opt/sei/config-values/config.json';
-    $refs = '/opt/sei/custom-scripts/config-secrets.json';
-    if (is_file($plain)) {
-        foreach ($read($plain) as $component => $settings) {
-            foreach ($settings as $name => $value) {
-                $lock((string) $component, (string) $name, $value);
-            }
+            $CFG->forced_plugin_settings[$component][$name] = (string) $value;
         }
     }
-    if (is_file($refs)) {
-        foreach ($read($refs) as $ref) {
-            $value = getenv($ref['env']);
-            if ($value === false) {
-                throw new \RuntimeException("lockConfig: {$ref['env']} is not set");
-            }
-            $lock($ref['plugin'], $ref['name'], $value);
-        }
+    define('MOODLE_LOCKCONFIG_LOADED', count($settings));
+    if (defined('MOODLE_LOCKCONFIG_PREFLIGHT')) {
+        echo 'lockConfig: ' . count($settings) . " moodle.config settings defined in config.php\n";
+        exit(0);
     }
 })();

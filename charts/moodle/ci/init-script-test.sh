@@ -5,8 +5,8 @@
 # a file, and a data package whose ICU version differs from the image's. Needs docker, helm and
 # python3 with PyYAML, and the Alpine mirror; lint-charts.sh runs it, and it skips without docker.
 # It also runs the moodle.lockConfig steps that edit the image-generated config.php, as rendered,
-# against a config.php of the shape the image's install.php writes, and the configure_moodle_settings
-# override that skips locked settings.
+# against a config.php of the shape the image's install.php writes, the configure_moodle_settings
+# override that skips locked settings, and lock_config.php itself under the image's PHP.
 set -u
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.4}"
@@ -134,5 +134,40 @@ echo "     image settings written: $wrote"
 [ "$wrote" = "debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtophp smtppass smtpsecure smtpuser " ] \
   && [ "$(grep -c 'is locked by moodle.lockConfig' <<<"$out")" = 2 ]
 check "the configure_moodle_settings override skips the locked settings and writes the rest" $?
+
+# lock_config.php under the image's PHP: exact values, and every way it must refuse to serve
+lockphp() { # docker -e args..., then the PHP code -> its output; the loader sits where the chart mounts it
+  local code=${@: -1}; set -- "${@:1:$#-1}"
+  docker run --rm --user 65534:65534 --entrypoint php "$@" \
+    -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -r "$code" 2>&1
+}
+LV=(-e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":true,"maxbytes":0},"mod_x":{"a":"b"}}'
+    -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"smtppass"},{"env":"MOODLE_CFGSECRET_1","plugin":"logstore_xapi","name":"password"}]'
+    -e MOODLE_CFGSECRET_0=s0 -e MOODLE_CFGSECRET_1=s1)
+LOAD='global $CFG; $CFG = new stdClass();'
+REQ="require '/opt/sei/custom-scripts/lock_config.php';"
+DUMP='echo json_encode([$CFG->forcelogin, $CFG->maxbytes, $CFG->smtppass, $CFG->forced_plugin_settings]);'
+out=$(lockphp "${LV[@]}" "$LOAD $REQ $REQ $DUMP")
+[ "$out" = '["1","0","s0",{"mod_x":{"a":"b"},"logstore_xapi":{"password":"s1"}}]' ]
+check "lock_config.php defines core, plugin and Secret values as strings, and a second require changes nothing" $?
+out=$(lockphp "${LV[@]}" "$LOAD define('MOODLE_LOCKCONFIG_PREFLIGHT', true); $REQ echo 'after';")
+[ "$out" = "lockConfig: 5 moodle.config settings defined in config.php" ]; check "the preflight reports and stops before lib/setup.php would run" $?
+lockphp -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ" | grep -q 'MOODLE_LOCKCONFIG_VALUES is not set'; check "missing plain values fail the request" $?
+lockphp -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"x"}]' "$LOAD $REQ" \
+  | grep -q 'MOODLE_CFGSECRET_0 is not set'; check "a Secret reference without its variable fails the request" $?
+lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"a":[1]}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ" | grep -q 'core/a is not a scalar'
+check "a non-scalar value fails the request" $?
+lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"disableupdateautodeploy":"0"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' \
+  "$LOAD \$CFG->disableupdateautodeploy = true; $REQ" | grep -q 'core/disableupdateautodeploy is already defined in config.php'
+check "a core setting config.php already defines is refused, not overridden" $?
+lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"mod_x":{"a":"b"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' \
+  "$LOAD \$CFG->forced_plugin_settings = ['mod_x' => ['a' => 'c']]; $REQ" | grep -q 'mod_x/a is already defined in config.php'
+check "a plugin setting config.php already forces is refused, not overridden" $?
+lockphp -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD \$CFG->config_php_settings = []; $REQ" | grep -q 'loaded after lib/setup.php'
+check "loading after lib/setup.php fails the request" $?
+GUARD=$(sed -n "s/^ *\(if (getenv('MOODLE_LOCKCONFIG_VALUES').*\)$/\1/p" "$CHART/templates/secret-config.yaml")
+out=$(docker run --rm --user 65534:65534 --entrypoint php "$IMAGE" -r "$LOAD $GUARD
+echo 'served';" 2>&1); [ "$out" = served ]
+check "the config.php line is inert in a pod without the lock, with no loader mounted" $?
 
 exit $fail
