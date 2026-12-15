@@ -152,7 +152,7 @@ check "an optional entry that no longer names a path stops the boot, rather than
 # A url entry whose archive is cached is restored over a local build when the url is down, as before.
 UE='[{"name":"mod_example","url":"https://example.org/mod_example.zip","version":"2026010100"}]'
 fresh; mkzip "$WORK/src/url.zip" mod_example 2026010100 fromurl
-ukey=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo "mod_example-" . substr(hash("sha256", json_encode([$argv[1], $argv[2], ""])), 0, 16);' https://example.org/mod_example.zip 2026010100)
+ukey=$(docker run --rm --network none --entrypoint php "$IMAGE" -r 'echo "mod_example-" . substr(hash("sha256", json_encode([$argv[1], $argv[2], ""])), 0, 16);' https://example.org/mod_example.zip 2026010100)
 cp "$WORK/src/url.zip" "$WORK/cache/$ukey.zip"
 printf '{"component":"mod_example","url":"https://example.org/mod_example.zip","version":"2026010100","sha256":"%s","stored":1000.5}\n' "$(sha "$WORK/src/url.zip")" > "$WORK/cache/$ukey.json"
 place "$EX" >/dev/null; [ "$(content)" = second ]; r=$?
