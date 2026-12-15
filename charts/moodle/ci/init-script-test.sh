@@ -125,8 +125,9 @@ out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAG
 [ $? -ne 0 ] && grep -q 'has no require_once of lib/setup.php' <<<"$out"; check "the lockConfig insert fails the boot on a config.php without lib/setup.php" $?
 
 # The boot preflights, against a config.php whose lib/setup.php is a stub doing what Moodle's does
-# first (record config_php_settings, then stop for ABORT_AFTER_CONFIG).
-mkdir -p "$WORK/lib"; printf '%s\n' '<?php' '$CFG->config_php_settings = (array)$CFG;' 'if (defined("ABORT_AFTER_CONFIG")) { return; }' 'echo "past setup\n";' > "$WORK/lib/setup.php"
+# first: record config_php_settings, then for ABORT_AFTER_CONFIG turn error display off and stop.
+mkdir -p "$WORK/lib"; printf '%s\n' '<?php' '$CFG->config_php_settings = (array)$CFG;' \
+  'if (defined("ABORT_AFTER_CONFIG")) { error_reporting(0); ini_set("display_errors", "0"); return; }' 'echo "past setup\n";' > "$WORK/lib/setup.php"
 chmod -R a+rX "$WORK"
 cfgwith() { printf '%s\n' '<?php' 'global $CFG;' '$CFG = new stdClass();' "$@" > "$WORK/config.php"; }
 SETUP="require_once(__DIR__ . '/lib/setup.php');"
@@ -142,8 +143,9 @@ cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-post.sh "${LE[@]}")
 grep -q 'lockConfig: 1 moodle.config settings' <<<"$out" && grep -q '^rc=0$' <<<"$out" && grep -q '^marker=yes$' <<<"$out"
 check "the POST preflight passes a config.php that loads the lock first, and marks the container" $?
 cfgwith "$SETUP"; out=$(preflight lock-post.sh "${LE[@]}")
-grep -q 'does not load the lock' <<<"$out" && grep -qF "$GUARD" <<<"$out" && grep -q '^rc=1$' <<<"$out" && grep -q '^marker=no$' <<<"$out"
-check "the POST preflight fails a config.php without the line, naming the line to add" $?
+grep -q 'does not load the lock' <<<"$out" && grep -qF "$GUARD" <<<"$out" && grep -q '^rc=1$' <<<"$out" && grep -q '^marker=no$' <<<"$out" \
+  && ! grep -q 'past setup' <<<"$out"
+check "the POST preflight fails a config.php without the line, naming the line to add, and stops at the config stage" $?
 cfgwith "$SETUP" "$GUARD"; out=$(preflight lock-post.sh "${LE[@]}")
 grep -q 'loaded after lib/setup.php' <<<"$out" && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
 check "the POST preflight fails a config.php that loads the lock after lib/setup.php" $?
@@ -154,6 +156,16 @@ cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc
 check "the PRE preflight passes a good config.php without reaching past lib/setup.php's config stage" $?
 cfgwith "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup\|ERROR' <<<"$out"
 check "the PRE preflight leaves a config.php that does not mention the lock to the POST check" $?
+cfgwith "// lock_config.php is loaded below" "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup\|ERROR' <<<"$out"
+check "the PRE preflight runs a config.php that only names the lock, and stops at the config stage" $?
+# Moodle's own lib/setup.php, which hides errors on the ABORT_AFTER_CONFIG path; no database needed.
+printf '%s\n' '<?php' 'unset($CFG);' 'global $CFG;' '$CFG = new stdClass();' "\$CFG->wwwroot = 'http://x';" "\$CFG->dataroot = '/tmp/md';" \
+  "\$CFG->dbtype = 'pgsql';" "\$CFG->dbhost = 'nowhere';" "require_once('/var/www/html/lib/setup.php');" "$GUARD" > "$WORK/real-after.php"
+out=$(docker run --rm --user 65534:65534 --entrypoint sh "${LE[@]}" -v "$WORK":/w:ro \
+  -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -c '
+  mkdir -p /tmp/md; cp /w/real-after.php /var/www/html/config.php; sh /w/lock-post.sh 2>&1; echo "rc=$?"')
+grep -q 'loaded after lib/setup.php' <<<"$out" && grep -q '^rc=1$' <<<"$out"
+check "on Moodle's real lib/setup.php, the POST preflight shows why a line after setup fails" $?
 
 # moodle.lockConfig on settings the image writes with cfg.php at boot: the rendered override skips
 # exactly the locked ones. php is stubbed, so this checks which writes the override would make.
