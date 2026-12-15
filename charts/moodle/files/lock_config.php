@@ -13,6 +13,8 @@
 //   MOODLE_LOCKCONFIG_VALUES  moodle.config's plain values, by component (the settings Secret)
 //   MOODLE_LOCKCONFIG_REFS    its Secret references: which MOODLE_CFGSECRET_n holds which setting
 // Anything missing or malformed fails the request instead of serving with the lock off.
+// config.php loads this when MOODLE_LOCKCONFIG_VALUES is set, or when the boot's check left
+// /tmp/.moodle-lockconfig in this container, so a process that lost the environment fails too.
 //
 // Defining MOODLE_LOCKCONFIG_PREFLIGHT before loading config.php makes this report and exit, which
 // is how the boot checks that config.php loads it, and before lib/setup.php.
@@ -32,12 +34,24 @@
         return $data;
     };
     $settings = [];
+    // An object of component objects; json_decode makes both arrays with string keys.
     foreach ($env('MOODLE_LOCKCONFIG_VALUES') as $component => $values) {
-        foreach ((array) $values as $name => $value) {
-            $settings[] = [(string) $component, (string) $name, $value];
+        if (!is_string($component) || !is_array($values)) {
+            throw new \RuntimeException('lockConfig: MOODLE_LOCKCONFIG_VALUES is not an object of components');
+        }
+        foreach ($values as $name => $value) {
+            if (!is_string($name)) {
+                throw new \RuntimeException("lockConfig: MOODLE_LOCKCONFIG_VALUES.$component is not an object of settings");
+            }
+            $settings[] = [$component, $name, $value];
         }
     }
     foreach ($env('MOODLE_LOCKCONFIG_REFS') as $ref) {
+        foreach (['env', 'plugin', 'name'] as $field) {
+            if (!is_array($ref) || !isset($ref[$field]) || !is_string($ref[$field]) || $ref[$field] === '') {
+                throw new \RuntimeException('lockConfig: MOODLE_LOCKCONFIG_REFS is not a list of references');
+            }
+        }
         $value = getenv($ref['env']);
         if ($value === false) {
             throw new \RuntimeException("lockConfig: {$ref['env']} is not set");

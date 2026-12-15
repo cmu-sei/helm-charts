@@ -760,34 +760,37 @@ spec:
                 {{- end }}
                 {{- end }}
                 {{- if $moodle.lockConfig }}
-                # System: Load moodle.lockConfig from config.php, once, just before lib/setup.php.
-                # update_or_add_config_value writes only "$key = value;", so this is its own sed.
-                # The line is inert in a pod without the lock's environment, such as one from an
-                # older chart; pre-configure.sh removes it when lockConfig is turned off.
+                # System: Load moodle.lockConfig from config.php, just before lib/setup.php. Put back on
+                # every boot, after the edits above, so it follows every key config.php defines and the
+                # lock can refuse one moodle.config also sets. update_or_add_config_value writes only
+                # "$key = value;", so this is its own sed. The line is inert in a pod without the lock,
+                # such as one from an older chart; pre-configure.sh removes it when the lock is off.
+                sed -i -e '/\/\/ moodle\.lockConfig$/d' -e "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i {{ include "moodle.lockConfig.line" . }}" /var/www/html/config.php
                 if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
-                  sed -i "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig" /var/www/html/config.php
-                  if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
-                    echo "[ERROR] moodle.lockConfig is true and config.php has no require_once of lib/setup.php to load the lock before" >&2
-                    exit 1
-                  fi
-                  chmod 0444 /var/www/html/config.php
+                  echo "[ERROR] moodle.lockConfig is true and config.php has no require_once of lib/setup.php to load the lock before" >&2
+                  exit 1
                 fi
+                chmod 0444 /var/www/html/config.php
                 {{- end }}
                 {{- end }}
                 {{- if $moodle.lockConfig }}
-                # System: Check that config.php loads moodle.lockConfig, and before lib/setup.php
-                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); require "/var/www/html/config.php"; exit(3);' && lock_rc=0 || lock_rc=$?
+                # System: Check that config.php loads moodle.lockConfig, and before lib/setup.php.
+                # ABORT_AFTER_CONFIG stops lib/setup.php before it reaches the database.
+                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("ABORT_AFTER_CONFIG", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); require "/var/www/html/config.php"; exit(3);' && lock_rc=0 || lock_rc=$?
                 if [ "$lock_rc" -eq 3 ]; then
                   echo "[ERROR] moodle.lockConfig is true and config.php does not load the lock, so every moodle.config" >&2
                   echo "[ERROR] setting would stay editable in the admin pages while the pod stays Ready." >&2
                   echo "[ERROR] With your own config.php (readOnlyDirroot.secret.name), add this line to it, before" >&2
                   echo "[ERROR] require_once(__DIR__ . '/lib/setup.php'):" >&2
-                  echo "[ERROR]   if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig" >&2
+                  echo "[ERROR]   {{ include "moodle.lockConfig.line" . }}" >&2
                   exit 1
                 elif [ "$lock_rc" -ne 0 ]; then
                   echo "[ERROR] moodle.lockConfig could not define moodle.config in config.php; see the error above" >&2
                   exit 1
                 fi
+                # Marks this container as locked, so config.php still loads the lock, and fails, in a
+                # process that lost the environment. A new container, such as a rollback's, has none.
+                touch /tmp/.moodle-lockconfig
                 {{- end }}
                 {{- if $moodle.plugins }}
                 # System: Refuse to serve without an installed plugin that could not be fetched

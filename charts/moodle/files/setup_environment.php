@@ -436,24 +436,34 @@ function preset_exists_by_name($name) {
 }
 
 function set_configs($options) {
-    // Settings whose value names a Secret arrive as environment variables. The manifest says
-    // which variable carries which setting; the value is in no rendered manifest.
-    $secretsfile = $options['secretsfile'] ?? '';
-    if ($secretsfile !== '' && is_readable($secretsfile)) {
-        foreach (load_json($secretsfile) as $ref) {
-            $value = getenv($ref['env']);
-            if ($value === false) {
-                cli_error("{$ref['plugin']}/{$ref['name']} expects {$ref['env']}, which is not set");
-            }
-            $component = ($ref['plugin'] === 'core') ? null : $ref['plugin'];
-            set_config($ref['name'], $value, $component);
-            echo "Set {$ref['plugin']}/{$ref['name']} from secret {$ref['secret']}\n";
+    // With moodle.lockConfig the pod carries its own copy of both inputs in the environment, fixed
+    // at pod start like the MOODLE_CFGSECRET_n values. Writing from those keeps the database equal to
+    // what lock_config.php forces, and keeps a container restarting in an old pod mid-rollout from
+    // pairing the new release's mapping, refreshed in the mounted files, with its old variables.
+    $pinned = getenv('MOODLE_LOCKCONFIG_VALUES');
+    if ($pinned !== false) {
+        $plain = json_decode($pinned, true);
+        $refs = json_decode((string) getenv('MOODLE_LOCKCONFIG_REFS'), true);
+        if (!is_array($plain) || !is_array($refs)) {
+            cli_error('MOODLE_LOCKCONFIG_VALUES or MOODLE_LOCKCONFIG_REFS is not JSON');
         }
+    } else {
+        // Settings whose value names a Secret arrive as environment variables. The manifest says
+        // which variable carries which setting; the value is in no rendered manifest.
+        $secretsfile = $options['secretsfile'] ?? '';
+        $refs = ($secretsfile !== '' && is_readable($secretsfile)) ? load_json($secretsfile) : [];
+        $plain = ($options['file'] !== '' && is_readable($options['file'])) ? load_json($options['file']) : [];
     }
-    if ($options['file'] === '' || !is_readable($options['file'])) {
-        return;
+    foreach ($refs as $ref) {
+        $value = getenv($ref['env']);
+        if ($value === false) {
+            cli_error("{$ref['plugin']}/{$ref['name']} expects {$ref['env']}, which is not set");
+        }
+        $component = ($ref['plugin'] === 'core') ? null : $ref['plugin'];
+        set_config($ref['name'], $value, $component);
+        echo "Set {$ref['plugin']}/{$ref['name']} from secret {$ref['secret']}\n";
     }
-    foreach (load_json($options['file']) as $plugin => $settings) {
+    foreach ($plain as $plugin => $settings) {
         $component = ($plugin === 'core') ? null : $plugin;
         foreach ($settings as $name => $value) {
             if (is_bool($value)) {

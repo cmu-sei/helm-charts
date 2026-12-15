@@ -332,6 +332,20 @@ Validate required values for Moodle deployment
 {{- if and (hasKey $moodle "lockConfig") (not (kindIs "bool" $moodle.lockConfig)) }}
 {{- fail (printf "ERROR: moodle.lockConfig is %q, a %s, and must be true or false. A quoted \"true\" or a word like yes is not a bool, and the chart will not guess which you meant.\n  Either:\n  1. Set moodle.lockConfig=true to define every moodle.config setting in config.php, read-only in the admin pages\n  2. Set moodle.lockConfig=false, or remove it, to leave the settings editable" (toString $moodle.lockConfig) (kindOf $moodle.lockConfig)) }}
 {{- end }}
+{{- if and $moodle.lockConfig $moodle.config }}
+{{- $plainJson := toJson (fromYaml (include "moodle.config.split" .)).plain }}
+{{- if gt (len $plainJson) 130000 }}
+{{- fail (printf "ERROR: moodle.lockConfig=true passes moodle.config's plain values to the pod in one environment variable, and they come to %d bytes. Linux refuses an environment entry over 128 KiB, so the container would never start.\n  Either:\n  1. Move the largest values, such as theme SCSS, out of moodle.config\n  2. Give them as Secret references ({existingSecret, key}), which travel in their own variables\n  3. Set moodle.lockConfig=false" (len $plainJson)) }}
+{{- end }}
+{{/* Settings the chart or the image writes into config.php, which win over moodle.config without the lock too. */}}
+{{- $owned := list "wwwroot" "dataroot" "admin" "dbtype" "dblibrary" "dbhost" "dbname" "dbuser" "dbpass" "prefix" "dboptions" "directorypermissions" "reverseproxy" "sslproxy" "preventexecpath" "alternative_component_cache" "uninstallclionly" "enableanalytics" "routerconfigured" "session_handler_class" "session_redis_host" "session_redis_port" "session_redis_auth" "session_redis_prefix" "session_redis_database" "session_redis_serializer_use_igbinary" }}
+{{- if not $moodle.allowWebPluginInstall }}{{- $owned = append $owned "disableupdateautodeploy" }}{{- end }}
+{{- range $name := fromJsonArray (include "moodle.config.lockedCore" .) }}
+{{- if has $name $owned }}
+{{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.%s, which the chart already defines in config.php. config.php wins over moodle.config with or without the lock, and the lock refuses to replace it, so every pod would fail at boot.\n  Either:\n  1. Remove %s from moodle.config.core and set it through the chart's own value for it\n  2. Set moodle.lockConfig=false" $name $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $oidcCfg := $moodle.oidc | default dict -}}
 {{- if and $moodle.lockConfig $oidcCfg.enabled }}
 {{- $lockedCore := fromJsonArray (include "moodle.config.lockedCore" .) }}
@@ -342,9 +356,12 @@ Validate required values for Moodle deployment
 {{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.%s, and moodle.oidc.enabled=true writes that setting at boot (configure_oidc.sh, through admin/cli/cfg.php). cfg.php refuses to change a setting defined in config.php, so the OIDC step and the pod would fail on every boot.\n  Either:\n  1. Remove %s from moodle.config.core and let the OIDC setup manage it\n  2. Set moodle.lockConfig=false\n  3. Set moodle.oidc.enabled=false" $name $name) }}
 {{- end }}
 {{- end }}
-{{- $auth := index ((index (fromYaml (tpl (toYaml ($moodle.config | default dict)) .)) "core") | default dict) "auth" }}
-{{- if and $auth (not (kindIs "map" $auth)) (not (has "oauth2" (splitList "," (toString $auth)))) }}
-{{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.auth to %q, which does not include oauth2, and moodle.oidc.enabled=true. The OIDC setup enables oauth2 in the database, but the locked value wins, so the site would show no OIDC login while every pod stays Ready.\n  Either:\n  1. Add oauth2 to moodle.config.core.auth\n  2. Remove auth from moodle.config.core and let the OIDC setup manage it\n  3. Set moodle.lockConfig=false" (toString $auth)) }}
+{{- $lockCore := (index (fromYaml (tpl (toYaml ($moodle.config | default dict)) .)) "core") | default dict }}
+{{- if hasKey $lockCore "auth" }}
+{{- $auth := index $lockCore "auth" }}
+{{- if or (kindIs "map" $auth) (not (has "oauth2" (splitList "," (toString $auth)))) }}
+{{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.auth to %s, and moodle.oidc.enabled=true. The OIDC setup enables oauth2 in the database, but the locked value wins, so unless it includes oauth2 the site shows no OIDC login while every pod stays Ready. The chart cannot read a value from a Secret to check it.\n  Either:\n  1. Set moodle.config.core.auth to a plain list that includes oauth2\n  2. Remove auth from moodle.config.core and let the OIDC setup manage it\n  3. Set moodle.lockConfig=false" (ternary "a Secret reference" (printf "%q" (toString $auth)) (kindIs "map" $auth))) }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -904,6 +921,15 @@ Returns {plain: <config without references>, refs: [{plugin,name,secret,key,env}
   {{- if $keep }}{{- $_ := set $plain $plugin $keep -}}{{- end }}
 {{- end }}
 {{- toYaml (dict "plain" $plain "refs" $refs) -}}
+{{- end -}}
+
+{{/*
+The line config.php carries to load moodle.lockConfig, in every mode. It loads the lock where the
+lock's environment is set, or where the boot's check left its marker in this container, and does
+nothing in a pod started without the lock (an older chart, or the lock turned off).
+*/}}
+{{- define "moodle.lockConfig.line" -}}
+if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false || is_file('/tmp/.moodle-lockconfig')) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig
 {{- end -}}
 
 {{/*

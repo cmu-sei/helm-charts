@@ -81,39 +81,79 @@ vol '! test -e /p/bin/gs'; check "an upgraded image package triggers the fallbac
 render --set 'systemPackages.packages={ghostscript}' --set 'systemPackages.paths={/etc/hostname}' > "$WORK/file.sh"
 run "$WORK/file.sh"; [ $? -ne 0 ] && grep -q "is a file in the image" "$WORK/file.sh.log"; check "a path that is a file in the image is refused" $?
 
-# moodle.lockConfig: the POST_CONFIGURE insert and the PRE_CONFIGURE delete, on the image as nobody
-lockstep() { # helm args, then the line the block starts with -> that block, up to its closing fi
-  local start=$1; shift
+# moodle.lockConfig: the rendered boot steps, on the image as nobody
+lockstep() { # first line, last line, helm args... -> that block of POST_CONFIGURE or PRE_CONFIGURE, as rendered
+  local start=$1 end=$2; shift 2
   helm template t "$CHART" -f "$CHART/ci/default-values.yaml" "$@" | python3 -c "
 import yaml,sys
 d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]['spec']['template']['spec']
 env={e['name']:e.get('value','') for e in d['containers'][0]['env']}
-lines=(env['POST_CONFIGURE_COMMANDS']+'\n'+env['PRE_CONFIGURE_COMMANDS']).splitlines()
+lines=(env.get('POST_CONFIGURE_COMMANDS','')+'\n'+env['PRE_CONFIGURE_COMMANDS']).splitlines()
 i=next(n for n,l in enumerate(lines) if l.startswith(sys.argv[1]))
-j=next(n for n in range(i,len(lines)) if lines[n]=='fi')
-print('\n'.join(lines[i:j+1]))" "$start"
+j=next(n for n in range(i,len(lines)) if lines[n]==sys.argv[2])
+print('\n'.join(lines[i:j+1]))" "$start" "$end"
 }
-lockstep "if ! grep -q '// moodle" --set moodle.lockConfig=true > "$WORK/lock-insert.sh"
-lockstep "if [ -f /var/www/html/config.php ] && grep -q '// moodle" > "$WORK/lock-delete.sh"
+LOCKON=(--set moodle.lockConfig=true --set moodle.config.core.forcelogin=1)
+lockstep "sed -i -e '/\/\/ moodle" "chmod 0444 /var/www/html/config.php" "${LOCKON[@]}" > "$WORK/lock-insert.sh"
+lockstep "if [ -f /var/www/html/config.php ] && grep -q '// moodle" fi > "$WORK/lock-delete.sh"
+lockstep "php -d max_input_vars=10000 -r 'define(\"CLI_SCRIPT\", true); define(\"ABORT_AFTER_CONFIG\"" "touch /tmp/.moodle-lockconfig" "${LOCKON[@]}" > "$WORK/lock-post.sh"
+lockstep "if [ -f /var/www/html/config.php ] && grep -q 'lock_config" fi "${LOCKON[@]}" > "$WORK/lock-pre.sh"
+GUARD=$(helm template t "$CHART" -f "$CHART/ci/default-values.yaml" "${LOCKON[@]}" --set readOnlyDirroot.enabled=true |
+  sed -n "s/^ *\(if (getenv('MOODLE_LOCKCONFIG_VALUES').*\/\/ moodle\.lockConfig\)$/\1/p")
 chmod a+rx "$WORK" # the steps run as nobody, as in the pod
-grep -q 'sed -i' "$WORK/lock-insert.sh" && grep -q 'sed -i' "$WORK/lock-delete.sh"; check "lockConfig insert and delete steps were extracted" $?
+grep -q 'sed -i' "$WORK/lock-insert.sh" && grep -q 'sed -i' "$WORK/lock-delete.sh" && grep -q 'PREFLIGHT' "$WORK/lock-post.sh" \
+  && grep -q 'PREFLIGHT' "$WORK/lock-pre.sh" && [ -n "$GUARD" ]; check "lockConfig boot steps and the config.php line were extracted" $?
 printf '%s\n' '<?php  // Moodle configuration file' '' 'unset($CFG);' 'global $CFG;' '$CFG = new stdClass();' '' \
   "\$CFG->wwwroot   = 'https://moodle.example.com';" "require_once(__DIR__ . '/lib/setup.php');" '' > "$WORK/config.php"
-lockrun() { # script, steps... -> output of the last step's checks
+lockrun() { # steps... -> where the line sits in config.php after running them on a copy of $WORK/config.php
   docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c '
     set -e; cp /w/config.php /var/www/html/config.php; chmod 0444 /var/www/html/config.php
     for s in "$@"; do sh "/w/$s"; done
     c=/var/www/html/config.php
-    echo "count=$(grep -c "moodle\.lockConfig" $c) before=$(awk "/lock_config\.php/{l=NR} /lib\/setup\.php/{s=NR} END{print (l && l < s) ? 1 : 0}" $c) mode=$(stat -c %a $c)"' sh "$@"
+    echo "count=$(grep -c "moodle\.lockConfig" $c) next=$(grep -A1 "moodle\.lockConfig" $c | sed -n 2p | cut -c1-12) mode=$(stat -c %a $c)"' sh "$@"
 }
 out=$(lockrun lock-insert.sh lock-insert.sh); echo "     insert twice: $out"
-[ "$out" = "count=1 before=1 mode=444" ]; check "the lockConfig insert run twice leaves one line, before lib/setup.php, at 0444" $?
+[ "$out" = "count=1 next=require_once mode=444" ]; check "the lockConfig insert run twice leaves one line, just before lib/setup.php, at 0444" $?
 out=$(lockrun lock-insert.sh lock-delete.sh | tail -1); echo "     insert then delete: $out"
-[ "$out" = "count=0 before=0 mode=444" ]; check "the lockConfig delete removes the line and keeps 0444" $?
-out=$(lockrun lock-delete.sh); [ "$out" = "count=0 before=0 mode=444" ]; check "the lockConfig delete leaves a config.php without the line alone" $?
+[ "$out" = "count=0 next= mode=444" ]; check "the lockConfig delete removes the line and keeps 0444" $?
+out=$(lockrun lock-delete.sh); [ "$out" = "count=0 next= mode=444" ]; check "the lockConfig delete leaves a config.php without the line alone" $?
+printf '%s\n' '<?php' 'global $CFG;' '$CFG = new stdClass();' "$GUARD" '$CFG->added_later = 1;' "require_once(__DIR__ . '/lib/setup.php');" > "$WORK/config.php"
+out=$(lockrun lock-insert.sh); [ "$out" = "count=1 next=require_once mode=444" ]
+check "the lockConfig insert moves the line below a key added after it on an earlier boot" $?
 printf '%s\n' '<?php' '$CFG = new stdClass();' > "$WORK/config.php"
 out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c 'cp /w/config.php /var/www/html/config.php && sh /w/lock-insert.sh' 2>&1)
 [ $? -ne 0 ] && grep -q 'has no require_once of lib/setup.php' <<<"$out"; check "the lockConfig insert fails the boot on a config.php without lib/setup.php" $?
+
+# The boot preflights, against a config.php whose lib/setup.php is a stub doing what Moodle's does
+# first (record config_php_settings, then stop for ABORT_AFTER_CONFIG).
+mkdir -p "$WORK/lib"; printf '%s\n' '<?php' '$CFG->config_php_settings = (array)$CFG;' 'if (defined("ABORT_AFTER_CONFIG")) { return; }' 'echo "past setup\n";' > "$WORK/lib/setup.php"
+chmod -R a+rX "$WORK"
+cfgwith() { printf '%s\n' '<?php' 'global $CFG;' '$CFG = new stdClass();' "$@" > "$WORK/config.php"; }
+SETUP="require_once(__DIR__ . '/lib/setup.php');"
+preflight() { # step, docker -e args... -> step output, then rc= and marker=
+  local step=$1; shift
+  docker run --rm --user 65534:65534 --entrypoint sh "$@" -v "$WORK":/w:ro \
+    -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -c '
+    cp /w/config.php /var/www/html/config.php; cp -r /w/lib /var/www/html/; sh "/w/$0" 2>&1; echo "rc=$?"
+    [ -f /tmp/.moodle-lockconfig ] && echo marker=yes || echo marker=no' "$step"
+}
+LE=(-e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":true}}' -e 'MOODLE_LOCKCONFIG_REFS=[]')
+cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-post.sh "${LE[@]}")
+grep -q 'lockConfig: 1 moodle.config settings' <<<"$out" && grep -q '^rc=0$' <<<"$out" && grep -q '^marker=yes$' <<<"$out"
+check "the POST preflight passes a config.php that loads the lock first, and marks the container" $?
+cfgwith "$SETUP"; out=$(preflight lock-post.sh "${LE[@]}")
+grep -q 'does not load the lock' <<<"$out" && grep -qF "$GUARD" <<<"$out" && grep -q '^rc=1$' <<<"$out" && grep -q '^marker=no$' <<<"$out"
+check "the POST preflight fails a config.php without the line, naming the line to add" $?
+cfgwith "$SETUP" "$GUARD"; out=$(preflight lock-post.sh "${LE[@]}")
+grep -q 'loaded after lib/setup.php' <<<"$out" && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
+check "the POST preflight fails a config.php that loads the lock after lib/setup.php" $?
+cfgwith "\$CFG->wwwroot = 'x';" "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"wwwroot":"y"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]')
+grep -q 'core/wwwroot is already defined' <<<"$out" && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
+check "the PRE preflight stops the boot on a value the lock refuses, before the image's own PHP steps" $?
+cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup' <<<"$out"
+check "the PRE preflight passes a good config.php without reaching past lib/setup.php's config stage" $?
+cfgwith "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup\|ERROR' <<<"$out"
+check "the PRE preflight leaves a config.php that does not mention the lock to the POST check" $?
 
 # moodle.lockConfig on settings the image writes with cfg.php at boot: the rendered override skips
 # exactly the locked ones. php is stubbed, so this checks which writes the override would make.
@@ -136,38 +176,52 @@ echo "     image settings written: $wrote"
 check "the configure_moodle_settings override skips the locked settings and writes the rest" $?
 
 # lock_config.php under the image's PHP: exact values, and every way it must refuse to serve
-lockphp() { # docker -e args..., then the PHP code -> its output; the loader sits where the chart mounts it
+lockphp() { # docker -e args..., then the PHP code -> its output, then rc=; the loader sits where the chart mounts it
   local code=${@: -1}; set -- "${@:1:$#-1}"
-  docker run --rm --user 65534:65534 --entrypoint php "$@" \
-    -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -r "$code" 2>&1
+  docker run --rm --user 65534:65534 --entrypoint sh "$@" \
+    -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -c 'php -r "$0" 2>&1; echo "rc=$?"' "$code"
+}
+refuses() { # name, message, lockphp args... -> ok when PHP fails with that message
+  local name=$1 msg=$2; shift 2; local out; out=$(lockphp "$@")
+  grep -qF -- "$msg" <<<"$out" && ! grep -q '^rc=0$' <<<"$out"; check "$name" $?
 }
 LV=(-e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":true,"maxbytes":0},"mod_x":{"a":"b"}}'
     -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"smtppass"},{"env":"MOODLE_CFGSECRET_1","plugin":"logstore_xapi","name":"password"}]'
     -e MOODLE_CFGSECRET_0=s0 -e MOODLE_CFGSECRET_1=s1)
 LOAD='global $CFG; $CFG = new stdClass();'
 REQ="require '/opt/sei/custom-scripts/lock_config.php';"
-DUMP='echo json_encode([$CFG->forcelogin, $CFG->maxbytes, $CFG->smtppass, $CFG->forced_plugin_settings]);'
-out=$(lockphp "${LV[@]}" "$LOAD $REQ $REQ $DUMP")
-[ "$out" = '["1","0","s0",{"mod_x":{"a":"b"},"logstore_xapi":{"password":"s1"}}]' ]
+DUMP='echo json_encode([$CFG->forcelogin, $CFG->maxbytes, $CFG->smtppass, $CFG->forced_plugin_settings]), "\n";'
+FORCED='["1","0","s0",{"mod_x":{"a":"b"},"logstore_xapi":{"password":"s1"}}]'
+out=$(lockphp "${LV[@]}" "$LOAD $REQ $REQ $DUMP"); [ "$(head -1 <<<"$out")" = "$FORCED" ] && grep -q '^rc=0$' <<<"$out"
 check "lock_config.php defines core, plugin and Secret values as strings, and a second require changes nothing" $?
+out=$(lockphp "${LV[@]}" "$LOAD $GUARD
+$DUMP"); [ "$(head -1 <<<"$out")" = "$FORCED" ]; check "the config.php line loads the lock where its environment is set" $?
 out=$(lockphp "${LV[@]}" "$LOAD define('MOODLE_LOCKCONFIG_PREFLIGHT', true); $REQ echo 'after';")
-[ "$out" = "lockConfig: 5 moodle.config settings defined in config.php" ]; check "the preflight reports and stops before lib/setup.php would run" $?
-lockphp -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ" | grep -q 'MOODLE_LOCKCONFIG_VALUES is not set'; check "missing plain values fail the request" $?
-lockphp -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"x"}]' "$LOAD $REQ" \
-  | grep -q 'MOODLE_CFGSECRET_0 is not set'; check "a Secret reference without its variable fails the request" $?
-lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"a":[1]}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ" | grep -q 'core/a is not a scalar'
-check "a non-scalar value fails the request" $?
-lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"disableupdateautodeploy":"0"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' \
-  "$LOAD \$CFG->disableupdateautodeploy = true; $REQ" | grep -q 'core/disableupdateautodeploy is already defined in config.php'
-check "a core setting config.php already defines is refused, not overridden" $?
-lockphp -e 'MOODLE_LOCKCONFIG_VALUES={"mod_x":{"a":"b"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' \
-  "$LOAD \$CFG->forced_plugin_settings = ['mod_x' => ['a' => 'c']]; $REQ" | grep -q 'mod_x/a is already defined in config.php'
-check "a plugin setting config.php already forces is refused, not overridden" $?
-lockphp -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD \$CFG->config_php_settings = []; $REQ" | grep -q 'loaded after lib/setup.php'
-check "loading after lib/setup.php fails the request" $?
-GUARD=$(sed -n "s/^ *\(if (getenv('MOODLE_LOCKCONFIG_VALUES').*\)$/\1/p" "$CHART/templates/secret-config.yaml")
+[ "$(head -1 <<<"$out")" = "lockConfig: 5 moodle.config settings defined in config.php" ] && grep -q '^rc=0$' <<<"$out"
+check "the preflight reports and stops before lib/setup.php would run" $?
+refuses "missing plain values fail the loader" 'MOODLE_LOCKCONFIG_VALUES is not set' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "a Secret reference without its variable fails the request" 'MOODLE_CFGSECRET_0 is not set' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"x"}]' "$LOAD $REQ"
+refuses "a non-scalar value fails the request" 'core/a is not a scalar' -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"a":[1]}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "plain values that are not an object of components fail the request" 'is not an object of components' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={"core":"forcelogin"}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "a component that is not an object of settings fails the request" 'MOODLE_LOCKCONFIG_VALUES.core is not an object of settings' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={"core":["forcelogin"]}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "a malformed reference fails the request" 'is not a list of references' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0"}]' "$LOAD $REQ"
+refuses "a core setting config.php already defines is refused, not overridden" 'core/disableupdateautodeploy is already defined in config.php' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"disableupdateautodeploy":"0"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD \$CFG->disableupdateautodeploy = true; $REQ"
+refuses "a plugin setting config.php already forces is refused, not overridden" 'mod_x/a is already defined in config.php' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={"mod_x":{"a":"b"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD \$CFG->forced_plugin_settings = ['mod_x' => ['a' => 'c']]; $REQ"
+refuses "loading after lib/setup.php fails the request" 'loaded after lib/setup.php' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD \$CFG->config_php_settings = []; $REQ"
 out=$(docker run --rm --user 65534:65534 --entrypoint php "$IMAGE" -r "$LOAD $GUARD
 echo 'served';" 2>&1); [ "$out" = served ]
 check "the config.php line is inert in a pod without the lock, with no loader mounted" $?
+out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" \
+  -c 'touch /tmp/.moodle-lockconfig; php -r "$0" 2>&1; echo "rc=$?"' "$LOAD $GUARD
+echo 'served';")
+grep -q 'MOODLE_LOCKCONFIG_VALUES is not set' <<<"$out" && ! grep -q '^served$\|^rc=0$' <<<"$out"
+check "in a container the boot marked as locked, the line fails a process that lost the environment" $?
 
 exit $fail
