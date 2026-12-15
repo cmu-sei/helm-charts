@@ -81,6 +81,16 @@ out=$(place '[{"name":"mod_example","path":"/w/src/gone.zip"}]')
 grep -q '^rc=0$' <<<"$out" && grep -q 'placing the cached copy' <<<"$out" && [ "$(content)" = second ]
 check "a missing file whose archive an earlier run cached is placed from the cache" $?
 
+fresh; cp "$WORK/src/mod_example.zip" "$WORK/src/old.zip"
+place '[{"name":"mod_example","path":"/w/src/old.zip"}]' >/dev/null
+mv "$WORK/src/old.zip" "$WORK/src/moved.zip"
+out=$(place '[{"name":"mod_example","path":"/w/src/moved.zip"}]')
+grep -q '^rc=0$' <<<"$out" && grep -q 'mod_example <- /w/src/moved.zip' <<<"$out"
+rm "$WORK/src/moved.zip"; rm -rf "$WORK/tree/mod/example"
+out=$(place '[{"name":"mod_example","path":"/w/src/moved.zip"}]')
+grep -q '^rc=0$' <<<"$out" && grep -q 'placing the cached copy' <<<"$out"
+check "an unchanged file moved to another path is placed again, so the cache covers its new path" $?
+
 fresh; cp "$WORK/src/mod_example.zip" "$WORK/src/gone.zip"
 place '[{"name":"mod_example","path":"/w/src/gone.zip"}]' >/dev/null
 rm -rf "$WORK/cache"/* "$WORK/src/gone.zip"

@@ -442,8 +442,9 @@ foreach ($plugins as $index => $entry) {
         }
         info("$component is on disk at $version but its source changed, replacing");
     }
-    // A path declaration is in place only when the tree came from a file with the same content.
-    if ($path !== '' && $sha256 !== null && $disk !== null && $marker !== null
+    // A path declaration is in place only when the tree came from the same file with the same
+    // content; a file moved to another path is placed again, so the cache knows its new path.
+    if ($path !== '' && $sha256 !== null && $disk !== null && $marker !== null && ($marker['path'] ?? '') === $path
             && ($marker['sha256'] ?? '') === $sha256 && ($version === '' || bccomp_str($disk, $version) === 0)) {
         info("$component already on disk from $path (sha256 " . substr($sha256, 0, 12) . "), skipping");
         continue;
@@ -503,12 +504,14 @@ foreach ($plugins as $index => $entry) {
             info("$component: warning: {$e->getMessage()}; keeping version $disk already on disk");
             continue;
         }
-        if ($path !== '' && $sha256 === null) {
-            // The file is gone, so the last archive placed from this path is the fallback.
+        $cached = cache_lookup($cache, $component, $key);
+        if ($cached === null && $path !== '') {
+            // The file is gone or could not be read, so the last archive placed from this path,
+            // whatever it held, is the fallback.
             $key = cache_find_path($cache, $component, $path, $version) ?? $key;
             $current[$component] = $key;
+            $cached = cache_lookup($cache, $component, $key);
         }
-        $cached = cache_lookup($cache, $component, $key);
         if ($cached !== null) {
             info("$component: warning: {$e->getMessage()}; placing the cached copy $cached");
             if (!@copy($cached, $zip)) {
