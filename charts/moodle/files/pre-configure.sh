@@ -48,6 +48,19 @@ if [ -f /var/www/html/config.php ] && grep -q '// moodle\.lockConfig$' /var/www/
   echo "[INIT] moodle.lockConfig is off: removed its line from config.php";
 fi
 {{- end }}
+{{- if .moodle.lockConfig }}
+# A config.php that already loads the lock runs it in every PHP call from here on, the image's
+# install and upgrade checks included, so a value it refuses would surface there as an unrelated
+# failure. Run it alone first. A config.php that does not load it yet is checked after the
+# install, in POST_CONFIGURE_COMMANDS, once the chart has added the line.
+if [ -f /var/www/html/config.php ] && grep -q 'lock_config\.php' /var/www/html/config.php; then
+  php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); require "/var/www/html/config.php"; exit(3);' 2>&1 && lock_rc=0 || lock_rc=$?;
+  if [ "$lock_rc" -ne 0 ] && [ "$lock_rc" -ne 3 ]; then
+    echo "[ERROR] moodle.lockConfig could not define moodle.config in config.php; see the error above" >&2;
+    exit 1;
+  fi
+fi
+{{- end }}
 {{- if and (not .codeVolume) (or .redis.password .redis.existingSecret) }}
 case "$REDIS_PASSWORD" in
   *\'*|*\\*|*\&*|*\|*|*\;*|\[*|true|false)
