@@ -342,10 +342,12 @@ Validate required values for Moodle deployment
 {{- if gt (len $refsJson) 130000 }}
 {{- fail (printf "ERROR: moodle.lockConfig=true passes the list of moodle.config's Secret references, which variable carries which setting, to the pod in one environment variable, and it comes to %d bytes. Linux refuses an environment entry over 128 KiB, so the container would never start.\n  Either:\n  1. Give fewer settings as Secret references, as plain values or outside moodle.config\n  2. Set moodle.lockConfig=false" (len $refsJson)) }}
 {{- end }}
-{{/* Settings the chart or the image writes into config.php, which win over moodle.config without the lock too.
-     A config.php from readOnlyDirroot.secret.name is the site's own, so lock_config.php checks that one at boot. */}}
+{{/* Settings the chart or the image always writes into config.php, which win over moodle.config without the lock too.
+     The ones it writes only in some setups, such as the session_redis_* settings, are left to lock_config.php's
+     check at boot, as is a config.php from readOnlyDirroot.secret.name, which is the site's own. */}}
 {{- if not ((.Values.readOnlyDirroot | default dict).secret | default dict).name }}
-{{- $owned := list "wwwroot" "dataroot" "admin" "dbtype" "dblibrary" "dbhost" "dbport" "dbname" "dbuser" "dbpass" "prefix" "dboptions" "directorypermissions" "reverseproxy" "sslproxy" "preventexecpath" "alternative_component_cache" "uninstallclionly" "enableanalytics" "routerconfigured" "session_handler_class" "session_redis_host" "session_redis_port" "session_redis_auth" "session_redis_prefix" "session_redis_database" "session_redis_serializer_use_igbinary" }}
+{{- $owned := list "wwwroot" "dataroot" "admin" "dbtype" "dblibrary" "dbhost" "dbname" "dbuser" "dbpass" "prefix" "dboptions" "directorypermissions" "reverseproxy" "sslproxy" "preventexecpath" "alternative_component_cache" "uninstallclionly" "enableanalytics" }}
+{{- if not (.Values.readOnlyDirroot | default dict).enabled }}{{- $owned = append $owned "dbport" }}{{- end }}
 {{- if not $moodle.allowWebPluginInstall }}{{- $owned = append $owned "disableupdateautodeploy" }}{{- end }}
 {{- range $name := fromJsonArray (include "moodle.config.lockedCore" .) }}
 {{- if has $name $owned }}

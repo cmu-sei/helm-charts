@@ -776,8 +776,9 @@ spec:
                 {{- if $moodle.lockConfig }}
                 # System: Check that config.php loads moodle.lockConfig, and before lib/setup.php.
                 # ABORT_AFTER_CONFIG stops lib/setup.php before it reaches the database.
-                # It also turns error display off, so the shutdown function prints the error that stopped it.
-                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("ABORT_AFTER_CONFIG", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); register_shutdown_function(function () { $e = error_get_last(); if ($e && $e["type"] === E_ERROR) { fwrite(STDERR, $e["message"] . "\n"); } }); require "/var/www/html/config.php"; exit(3);' && lock_rc=0 || lock_rc=$?
+                # It also turns error reporting off, so the shutdown function prints the error that stopped it,
+                # which PHP has not reported itself.
+                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("ABORT_AFTER_CONFIG", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); register_shutdown_function(function () { $e = error_get_last(); if ($e && $e["type"] === E_ERROR && !(error_reporting() & E_ERROR)) { fwrite(STDERR, $e["message"] . "\n"); } }); require "/var/www/html/config.php"; exit(3);' && lock_rc=0 || lock_rc=$?
                 if [ "$lock_rc" -eq 3 ]; then
                   echo "[ERROR] moodle.lockConfig is true and config.php does not load the lock, so every moodle.config" >&2
                   echo "[ERROR] setting would stay editable in the admin pages while the pod stays Ready." >&2

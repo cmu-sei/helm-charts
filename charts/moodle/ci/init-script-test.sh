@@ -150,7 +150,7 @@ cfgwith "$SETUP" "$GUARD"; out=$(preflight lock-post.sh "${LE[@]}")
 grep -q 'loaded after lib/setup.php' <<<"$out" && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
 check "the POST preflight fails a config.php that loads the lock after lib/setup.php" $?
 cfgwith "\$CFG->wwwroot = 'x';" "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"wwwroot":"y"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]')
-grep -q 'core/wwwroot is already defined' <<<"$out" && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
+[ "$(grep -c 'core/wwwroot is already defined' <<<"$out")" = 1 ] && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
 check "the PRE preflight stops the boot on a value the lock refuses, before the image's own PHP steps" $?
 cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup' <<<"$out"
 check "the PRE preflight passes a good config.php without reaching past lib/setup.php's config stage" $?
@@ -255,14 +255,15 @@ echo '[{"env":"OLD_VAR","plugin":"core","name":"smtppass","secret":"old"}]' > "$
 setcfg() { # docker -e args... -> the set_config calls, sorted
   docker run --rm --user 65534:65534 -e OLD_VAR=oldpw -e NEW_VAR=newpw "$@" -v "$WORK":/w:ro \
     -v "$WORK/se/config.php":/var/www/html/config.php:ro -v "$CHART/files/setup_environment.php":/s.php:ro \
-    --entrypoint php "$IMAGE" /s.php --step=set_configs --file=/w/se/plain.json --secretsfile=/w/se/refs.json 2>&1 | grep '^SET ' | sort
+    --entrypoint sh "$IMAGE" -c 'php /s.php --step=set_configs --file=/w/se/plain.json --secretsfile=/w/se/refs.json 2>&1; echo "rc=$?"' |
+    grep '^SET \|^rc=' | LC_ALL=C sort
 }
 out=$(setcfg -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":"1"},"mod_x":{"a":true}}' \
   -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"NEW_VAR","plugin":"core","name":"smtppass","secret":"new"}]')
-[ "$out" = "$(printf 'SET core/forcelogin=1\nSET core/smtppass=newpw\nSET mod_x/a=1')" ]
+[ "$out" = "$(printf 'SET core/forcelogin=1\nSET core/smtppass=newpw\nSET mod_x/a=1\nrc=0')" ]
 check "with the lock, set_configs writes the pinned values and references, not the mounted files" $?
 out=$(setcfg)
-[ "$out" = "$(printf 'SET core/forcelogin=0\nSET core/smtppass=oldpw')" ]
+[ "$out" = "$(printf 'SET core/forcelogin=0\nSET core/smtppass=oldpw\nrc=0')" ]
 check "without the lock, set_configs writes the mounted files as before" $?
 
 # A marker on a /tmp that outlives the container must not carry over: the boot clears it before

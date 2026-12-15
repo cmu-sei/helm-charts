@@ -262,6 +262,10 @@ renders "the same references without lockConfig render" -f "$REFS"
 rm -f "$REFS"
 rejects "locking dbport, which the image writes into config.php, is rejected" "locks moodle.config.core.dbport" \
   --set moodle.lockConfig=true --set moodle.config.core.dbport=5433
+renders "a session setting the chart writes only with a Redis database set is left to the boot check" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set moodle.redis.host=redis --set moodle.config.core.session_redis_database=1
+renders "dbport, which only the image writes, can be locked with the chart's own config.php" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set moodle.config.core.dbport=5433
 renders "with its own config.php the chart leaves those settings to the boot check" --set moodle.lockConfig=true \
   --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine --set moodle.config.core.enableanalytics=1
 rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
