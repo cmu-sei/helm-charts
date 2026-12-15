@@ -466,6 +466,17 @@ A `moodle.config` value that is a map names a Secret rather than holding the val
 
 **Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
 
+With these values, Site administration > General > Login settings shows the two locked settings greyed out and marked "Defined in config.php", while the others on the page stay editable:
+
+```yaml
+moodle:
+  lockConfig: true
+  config:
+    core: { forcelogin: true, guestloginbutton: 0 }
+```
+
+![Moodle Login settings with forcelogin and guestloginbutton read-only and marked Defined in config.php](img/moodle-lockconfig-read-only-settings.png)
+
 - It is all or nothing: every setting in `moodle.config`, Secret references included, or none. There is no per-setting or per-component choice
 - `moodle.enabledPlugins`, `moodle.preset`, `moodle.oidc` and `moodle.postConfigureCommands` are not locked. Some of what they set are database rows, such as active filters, visible modules and the OAuth2 issuer, which `config.php` cannot force
 - The database is still written: `set_config()` runs at every boot as before, so the admin pages show the real value and the database matches
