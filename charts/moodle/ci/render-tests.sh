@@ -178,4 +178,103 @@ bad=[(c["name"],m["name"]) for c in cs for m in c.get("volumeMounts",[]) if m["n
 sys.exit(1 if bad or not any(c["name"] in ("side","pre") for c in cs) else 0)' <<<"$out"
 check "every container mount, custom ones included, references an emitted volume" $?
 
+# moodle.lockConfig
+env_of() { # env var name, rendered manifests -> that Moodle container env entry's value, or its valueFrom as JSON
+  python3 -c '
+import sys,yaml,json
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get("kind")=="Deployment"][0]["spec"]["template"]["spec"]
+e=next((e for c in d["containers"] for e in c.get("env",[]) if e["name"]==sys.argv[1]), {})
+print(e["value"] if "value" in e else json.dumps(e.get("valueFrom",""), sort_keys=True))' "$1" <<<"$2"
+}
+config_php() { python3 -c '
+import sys,yaml
+print([x for x in yaml.safe_load_all(sys.stdin) if x and x.get("kind")=="Secret" and x["metadata"]["name"].endswith("-config")][0]["stringData"]["config.php"])' <<<"$1"; }
+LOCKLINE="if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false || is_file('/tmp/.moodle-lockconfig')) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig"
+LOCKCFG=(--set moodle.lockConfig=true --set moodle.config.core.forcelogin=1 --set moodle.config.mod_customcert.verifyallcertificates=true)
+out=$(render); ! grep -q -- '- name: MOODLE_LOCKCONFIG' <<<"$out" && ! grep -q 'moodle\.lockConfig$' <<<"$out"; check "lockConfig unset renders no lock line or lock environment" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true); cfg=$(config_php "$out")
+grep -qxF "    $LOCKLINE" <<<"$cfg" || grep -qxF "$LOCKLINE" <<<"$cfg"; check "lockConfig with readOnlyDirroot renders the guarded require in config.php" $?
+awk '/lock_config\.php/{l=NR} /lib\/setup\.php/{s=NR} END{exit !(l && s && l < s)}' <<<"$cfg"; check "the require comes before lib/setup.php" $?
+grep -q '^  lock_config.php: ' <<<"$out"; check "lockConfig ships lock_config.php in the scripts ConfigMap" $?
+[ "$(env_of MOODLE_LOCKCONFIG_VALUES "$out")" = '{"secretKeyRef": {"key": "config.json", "name": "t-moodle-settings"}}' ] \
+  && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[]' ]; check "lockConfig pins the plain values from the settings Secret and an empty reference list" $?
+cfgjson=$(python3 -c "
+import yaml,sys
+print([x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Secret' and x['metadata']['name']=='t-moodle-settings'][0]['stringData']['config.json'], end='')" <<<"$out")
+[ -n "$cfgjson" ] && [ "$(env_of MOODLE_LOCKCONFIG_SHA256 "$out")" = "$(printf %s "$cfgjson" | sha256sum | cut -d' ' -f1)" ]
+check "lockConfig pins the hash of the settings Secret's values in the pod spec" $?
+out=$(render "${LOCKCFG[@]}"); post=$(env_of POST_CONFIGURE_COMMANDS "$out"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -qF "/i $LOCKLINE\" /var/www/html/config.php" <<<"$post" && ! grep -q 'removed its line' <<<"$pre"
+check "lockConfig with an image config.php renders the insert step and not the delete step" $?
+grep -q 'MOODLE_LOCKCONFIG_PREFLIGHT' <<<"$post"; check "lockConfig renders the boot check that config.php loads the lock" $?
+out=$(render --set moodle.config.core.forcelogin=1 --set moodle.config.x_y.z.existingSecret=s --set moodle.config.x_y.z.key=k)
+grep -q '^  lock_config.php: ' <<<"$out" && ! grep -q -- '- name: MOODLE_LOCKCONFIG' <<<"$out" && ! grep -q 'moodle\.lockConfig"' <<<"$(env_of POST_CONFIGURE_COMMANDS "$out")"
+check "lock_config.php is shipped with the lock off, for pods that started with it, and nothing loads it" $?
+out=$(render --set moodle.lockConfig=false); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); post=$(env_of POST_CONFIGURE_COMMANDS "$out")
+grep -q "sed -i '/\\\\/\\\\/ moodle\\\\.lockConfig\$/d' /var/www/html/config.php" <<<"$pre" && ! grep -q 'lock_config\.php\|LOCKCONFIG' <<<"$post"
+check "lockConfig=false with an image config.php renders the delete step and no lock step" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true --set moodle.config.logstore_xapi.password.existingSecret=lrs --set moodle.config.logstore_xapi.password.key=pw)
+grep -q 'config-secrets.json: .*MOODLE_CFGSECRET_0' <<<"$out" && grep -q -- '- name: MOODLE_CFGSECRET_0' <<<"$out" \
+  && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[{"env":"MOODLE_CFGSECRET_0","key":"pw","name":"password","plugin":"logstore_xapi","secret":"lrs"}]' ]
+check "lockConfig with a Secret reference pins its mapping in the environment beside MOODLE_CFGSECRET_0" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine); post=$(env_of POST_CONFIGURE_COMMANDS "$out")
+grep -q 'MOODLE_LOCKCONFIG_PREFLIGHT' <<<"$post" && grep -qF "$LOCKLINE" <<<"$post"
+check "lockConfig with your own config.php checks at boot that it loads the lock, naming the line to add" $?
+out=$(render --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine)
+! grep -q -- '- name: MOODLE_LOCKCONFIG' <<<"$out" && ! grep -q 'PREFLIGHT' <<<"$(env_of POST_CONFIGURE_COMMANDS "$out")$(env_of PRE_CONFIGURE_COMMANDS "$out")"
+check "lockConfig=false with your own config.php renders no lock check, so a leftover line is left inert" $?
+out=$(render --set moodle.lockConfig=true --set readOnlyDirroot.enabled=true); [ $? -eq 0 ] && grep -q '^  lock_config.php: ' <<<"$out" \
+  && grep -q -- '- name: chart-scripts' <<<"$out" && [ "$(env_of MOODLE_LOCKCONFIG_VALUES "$out")" = '{}' ] && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[]' ] \
+  && [ "$(env_of MOODLE_LOCKCONFIG_SHA256 "$out")" = "$(printf %s '{}' | sha256sum | cut -d' ' -f1)" ]
+check "lockConfig with an empty moodle.config renders, with the file config.php loads and empty inputs" $?
+out=$(render "${LOCKCFG[@]}"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q '^configure_moodle_settings() {$' <<<"$pre"
+check "lockConfig without a setting the image writes keeps the image's configure_moodle_settings" $?
+out=$(render "${LOCKCFG[@]}" --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -q '^configure_moodle_settings() {$' <<<"$pre"
+check "lockConfig on settings the image writes at boot overrides configure_moodle_settings" $?
+out=$(render --set moodle.config.core.smtphosts=mail:25); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q '^configure_moodle_settings() {$' <<<"$pre"
+check "the same settings without lockConfig leave the image's function alone" $?
+OIDCV=(--set moodle.oidc.enabled=true --set moodle.oidc.name=Keycloak --set moodle.oidc.discoveryUrl=https://id.example.com/.well-known/openid-configuration --set moodle.oidc.clientId=c --set moodle.oidc.clientSecret=s)
+rejects "lockConfig on a setting the OIDC setup writes is rejected" "locks moodle.config.core.curlsecurityallowedport" "${OIDCV[@]}" \
+  --set moodle.lockConfig=true --set moodle.config.core.curlsecurityallowedport=443
+renders "the same setting with OIDC and no lock renders" "${OIDCV[@]}" --set moodle.config.core.curlsecurityallowedport=443
+rejects "lockConfig on the blocked hosts the OIDC setup clears is rejected" "locks moodle.config.core.curlsecurityblockedhosts" "${OIDCV[@]}" \
+  --set moodle.lockConfig=true --set moodle.config.core.curlsecurityblockedhosts=x
+renders "locked blocked hosts render when the OIDC setup leaves them alone" "${OIDCV[@]}" --set moodle.oidc.disableCurlSecurityBlockedHosts=false \
+  --set moodle.lockConfig=true --set moodle.config.core.curlsecurityblockedhosts=x
+rejects "a locked auth without oauth2 under OIDC is rejected" 'locks moodle.config.core.auth to "manual"' "${OIDCV[@]}" --set moodle.lockConfig=true --set moodle.config.core.auth=manual
+renders "a locked auth with oauth2 under OIDC renders" "${OIDCV[@]}" --set moodle.lockConfig=true --set 'moodle.config.core.auth=manual\,oauth2'
+a=$(render --set moodle.config.core.forcelogin=1 | grep 'checksum/config:'); b=$(render --set moodle.config.core.forcelogin=0 | grep 'checksum/config:')
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ]; check "changing a plain moodle.config value rolls the pods, so set_configs applies it" $?
+rejects "a locked empty auth under OIDC is rejected" 'locks moodle.config.core.auth to ""' "${OIDCV[@]}" --set moodle.lockConfig=true --set-string moodle.config.core.auth=
+rejects "a locked auth from a Secret under OIDC is rejected" "locks moodle.config.core.auth to a Secret reference" "${OIDCV[@]}" --set moodle.lockConfig=true \
+  --set moodle.config.core.auth.existingSecret=s --set moodle.config.core.auth.key=k
+rejects "locking a setting the chart writes into config.php is rejected" "locks moodle.config.core.wwwroot, which the chart already defines" \
+  --set moodle.lockConfig=true --set moodle.config.core.wwwroot=https://x
+rejects "locking the web install safeguard is rejected while the chart sets it" "locks moodle.config.core.disableupdateautodeploy" \
+  --set moodle.lockConfig=true --set moodle.config.core.disableupdateautodeploy=0
+renders "locking it renders when allowWebPluginInstall leaves it to moodle.config" --set moodle.lockConfig=true \
+  --set moodle.config.core.disableupdateautodeploy=0 --set moodle.allowWebPluginInstall=true
+renders "the same settings without lockConfig render" --set moodle.config.core.wwwroot=https://x --set moodle.config.core.disableupdateautodeploy=0
+BIG=$(mktemp); python3 -c 'print("moodle:\n  config:\n    theme_boost:\n      scss: \"" + "a" * 131000 + "\"")' > "$BIG"
+rejects "locked plain values over the environment limit are rejected" "Linux refuses an environment entry over 128 KiB" -f "$BIG" --set moodle.lockConfig=true
+renders "the same values without lockConfig render" -f "$BIG"
+rm -f "$BIG"
+REFS=$(mktemp); python3 -c '
+print("moodle:\n  config:\n    core:")
+for i in range(1000): print("      setting_%04d_%s: {existingSecret: s, key: k}" % (i, "x" * 80))' > "$REFS"
+rejects "a locked Secret reference list over the environment limit is rejected" "list of moodle.config's Secret references" -f "$REFS" --set moodle.lockConfig=true
+renders "the same references without lockConfig render" -f "$REFS"
+rm -f "$REFS"
+rejects "locking dbport, which the image writes into config.php, is rejected" "locks moodle.config.core.dbport" \
+  --set moodle.lockConfig=true --set moodle.config.core.dbport=5433
+renders "a session setting the chart writes only with a Redis database set is left to the boot check" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set moodle.redis.host=redis --set moodle.config.core.session_redis_database=1
+renders "dbport, which only the image writes, can be locked with the chart's own config.php" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set moodle.config.core.dbport=5433
+renders "with its own config.php the chart leaves those settings to the boot check" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine --set moodle.config.core.enableanalytics=1
+rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
+rejects "lockConfig as a quoted true is rejected" "must be true or false" --set-string moodle.lockConfig=true
+
 exit $fail

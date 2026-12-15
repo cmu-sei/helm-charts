@@ -12,14 +12,14 @@
 {{- $presetKey := $preset.key | default "preset.xml" }}
 {{- $presetFile := ternary (printf "/opt/sei/preset/%s" $presetKey) "/opt/sei/custom-scripts/preset.xml" (ne (toString ($preset.existingConfigMap | default "")) "") }}
 {{- $presetWanted := or $preset.name $preset.xml $preset.existingConfigMap }}
-{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.plugins $moodle.enabledPlugins $presetWanted ($moodle.redis | default dict).host }}
+{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.lockConfig $moodle.plugins $moodle.enabledPlugins $presetWanted ($moodle.redis | default dict).host }}
 {{- $readOnlyDirroot := .Values.readOnlyDirroot | default dict }}
 {{- $codeVolume := $readOnlyDirroot.enabled }}
 {{- $configSplit := dict "plain" dict "refs" list }}
 {{- if $moodle.config }}
 {{- $configSplit = fromYaml (include "moodle.config.split" $) }}
 {{- end }}
-{{- $postConfigure := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.plugins $moodle.enabledPlugins $presetWanted (not $codeVolume) ($moodle.redis | default dict).host }}
+{{- $postConfigure := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.lockConfig $moodle.plugins $moodle.enabledPlugins $presetWanted (not $codeVolume) ($moodle.redis | default dict).host }}
 {{- $multiPod := or (gt (.Values.replicaCount | default 1 | int) 1) $autoscaling.enabled }}
 {{- $rollingUpdate := eq ((.Values.updateStrategy | default dict).type | default "RollingUpdate") "RollingUpdate" }}
 {{- $maxPods := ternary ($autoscaling.maxReplicas | default 3 | int) (.Values.replicaCount | default 1 | int) (eq ($autoscaling.enabled | default false) true) }}
@@ -80,7 +80,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ printf "%s%s" (include (print $.Template.BasePath "/configmap.yaml") .) (include (print $.Template.BasePath "/secret-oidc.yaml") .) | sha256sum }}
+        checksum/config: {{ printf "%s%s%s" (include (print $.Template.BasePath "/configmap.yaml") .) (include (print $.Template.BasePath "/secret-oidc.yaml") .) (include (print $.Template.BasePath "/secret-settings.yaml") .) | sha256sum }}
         {{- if $codeVolume }}
         checksum/config-php: {{ include (print $.Template.BasePath "/secret-config.yaml") . | sha256sum }}
         {{- end }}
@@ -740,7 +740,7 @@ spec:
             - name: SYNC_MOODLE_CODE
               value: "never"
             {{- end }}
-            {{- $preCtx := dict "Values" .Values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files "codeVolume" $codeVolume "maxPods" $maxPods "moodle" $moodle "multiPod" $multiPod "oidc" $oidc "pluginCacheDir" $pluginCacheDir "redis" $redis "secretConfig" $secretConfig "webRoot" $webRoot }}
+            {{- $preCtx := dict "Values" .Values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files "codeVolume" $codeVolume "maxPods" $maxPods "moodle" $moodle "multiPod" $multiPod "oidc" $oidc "pluginCacheDir" $pluginCacheDir "redis" $redis "secretConfig" $secretConfig "webRoot" $webRoot "lockedCore" (fromJsonArray (include "moodle.config.lockedCore" .)) }}
             - name: PRE_CONFIGURE_COMMANDS
               value: |
                 {{- tpl (.Files.Get "files/pre-configure.sh") $preCtx | nindent 16 }}
@@ -759,6 +759,39 @@ spec:
                 update_or_add_config_value "\$CFG->session_redis_database" "{{ $redis.database | int }}"
                 {{- end }}
                 {{- end }}
+                {{- if $moodle.lockConfig }}
+                # System: Load moodle.lockConfig from config.php, just before lib/setup.php. Put back on
+                # every boot, after the edits above, so it follows every key config.php defines and the
+                # lock can refuse one moodle.config also sets. update_or_add_config_value writes only
+                # "$key = value;", so this is its own sed. The line is inert in a pod without the lock,
+                # such as one from an older chart; pre-configure.sh removes it when the lock is off.
+                sed -i -e '/\/\/ moodle\.lockConfig$/d' -e "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i {{ include "moodle.lockConfig.line" . }}" /var/www/html/config.php
+                if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
+                  echo "[ERROR] moodle.lockConfig is true and config.php has no require_once of lib/setup.php to load the lock before" >&2
+                  exit 1
+                fi
+                chmod 0444 /var/www/html/config.php
+                {{- end }}
+                {{- end }}
+                {{- if $moodle.lockConfig }}
+                # System: Check that config.php loads moodle.lockConfig, and before lib/setup.php.
+                # ABORT_AFTER_CONFIG stops lib/setup.php before it reaches the database.
+                # It also hides errors, as config.php may too, so the check prints the loader's error itself.
+                php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("ABORT_AFTER_CONFIG", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); try { require "/var/www/html/config.php"; } catch (Throwable $e) { fwrite(STDERR, "[ERROR] " . $e->getMessage() . "\n"); exit(1); } exit(3);' && lock_rc=0 || lock_rc=$?
+                if [ "$lock_rc" -eq 3 ]; then
+                  echo "[ERROR] moodle.lockConfig is true and config.php does not load the lock, so every moodle.config" >&2
+                  echo "[ERROR] setting would stay editable in the admin pages while the pod stays Ready." >&2
+                  echo "[ERROR] With your own config.php (readOnlyDirroot.secret.name), add this line to it, before" >&2
+                  echo "[ERROR] require_once(__DIR__ . '/lib/setup.php'):" >&2
+                  echo "[ERROR]   {{ include "moodle.lockConfig.line" . }}" >&2
+                  exit 1
+                elif [ "$lock_rc" -ne 0 ]; then
+                  echo "[ERROR] moodle.lockConfig could not define moodle.config in config.php; see the error above" >&2
+                  exit 1
+                fi
+                # Marks this container as locked, so config.php still loads the lock, and fails, in a
+                # process that lost the environment. A new container, such as a rollback's, has none.
+                touch /tmp/.moodle-lockconfig
                 {{- end }}
                 {{- if $moodle.plugins }}
                 # System: Refuse to serve without an installed plugin that could not be fetched
@@ -832,6 +865,26 @@ spec:
             - name: OIDC_WAIT_INTERVAL
               value: {{ $oidc.waitInterval | quote }}
             {{- end }}
+          {{- if $moodle.lockConfig }}
+            # Read by lock_config.php on every request. The reference list and the values' hash are
+            # literal in this pod spec. The values come from the settings Secret, which kubelet reads
+            # again when a container restarts, so the loader refuses values a later release changed
+            # instead of pairing them with this pod's references.
+            {{- $lockValues := ternary (toJson $configSplit.plain) "{}" (not (empty $configSplit.plain)) }}
+            - name: MOODLE_LOCKCONFIG_VALUES
+              {{- if $configSplit.plain }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "moodle.settings.secretName" $ }}
+                  key: config.json
+              {{- else }}
+              value: {{ $lockValues | quote }}
+              {{- end }}
+            - name: MOODLE_LOCKCONFIG_SHA256
+              value: {{ sha256sum $lockValues | quote }}
+            - name: MOODLE_LOCKCONFIG_REFS
+              value: {{ toJson ($configSplit.refs | default list) | quote }}
+          {{- end }}
           {{- if $configSplit.refs }}
           {{- range $configSplit.refs }}
             - name: {{ .env }}

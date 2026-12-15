@@ -21,7 +21,7 @@ data:
 {{- $moodle := .Values.moodle | default dict }}
 {{- $oidc := $moodle.oidc | default dict }}
 {{- $preset := $moodle.preset | default dict }}
-{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.plugins $moodle.enabledPlugins $preset.name $preset.xml $preset.existingConfigMap ($moodle.redis | default dict).host }}
+{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.lockConfig $moodle.plugins $moodle.enabledPlugins $preset.name $preset.xml $preset.existingConfigMap ($moodle.redis | default dict).host }}
 {{- if $scripts }}
 apiVersion: v1
 kind: ConfigMap
@@ -38,6 +38,8 @@ data:
   setup_environment.php: {{ .Files.Get "files/setup_environment.php" | quote }}
   place_plugins.php: {{ .Files.Get "files/place_plugins.php" | quote }}
   key.svg: {{ .Files.Get "files/key.svg" | quote }}
+  # Shipped even with the lock off, so a pod that started with it keeps working until it is replaced.
+  lock_config.php: {{ .Files.Get "files/lock_config.php" | quote }}
   {{- with $moodle.plugins }}
   plugins.json: {{ toJson (fromYamlArray (tpl (toYaml .) $)) | quote }}
   {{- end }}

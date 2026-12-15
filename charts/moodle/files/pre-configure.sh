@@ -6,6 +6,9 @@ composer() {
   echo "[OVERRIDE] composer install skipped";
   return 0;
 }
+# Only this boot's POST check may mark the container as locked; a marker kept from an earlier boot,
+# on a /tmp that outlives the container, would load the lock without its inputs.
+rm -f /tmp/.moodle-lockconfig || true;
 # $CFG->alternative_component_cache names a file, and Moodle does not create its parent.
 mkdir -p /var/www/moodledata/localcache || true;
 rm -f /var/www/moodledata/localcache/core_component.php || true;
@@ -37,6 +40,29 @@ if ! grep -q "session_handler_class" /var/www/html/config.php || ! grep -q "sess
   exit 1;
 fi
 {{- end }}
+{{- end }}
+{{- if and (not .codeVolume) (not .moodle.lockConfig) }}
+# moodle.lockConfig is off. A config.php that outlives the pod (persistence.moodle) can still carry
+# the line an earlier release added. It is inert without the lock's environment; drop it anyway, so
+# the file says what the release does.
+if [ -f /var/www/html/config.php ] && grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
+  sed -i '/\/\/ moodle\.lockConfig$/d' /var/www/html/config.php;
+  chmod 0444 /var/www/html/config.php;
+  echo "[INIT] moodle.lockConfig is off: removed its line from config.php";
+fi
+{{- end }}
+{{- if .moodle.lockConfig }}
+# A config.php that already loads the lock runs it in every PHP call from here on, the image's
+# install and upgrade checks included, so a value it refuses would surface there as an unrelated
+# failure. Run it alone first. A config.php that does not load it yet is checked after the
+# install, in POST_CONFIGURE_COMMANDS, once the chart has added the line.
+if [ -f /var/www/html/config.php ] && grep -q 'lock_config\.php' /var/www/html/config.php; then
+  php -d max_input_vars=10000 -r 'define("CLI_SCRIPT", true); define("ABORT_AFTER_CONFIG", true); define("MOODLE_LOCKCONFIG_PREFLIGHT", true); try { require "/var/www/html/config.php"; } catch (Throwable $e) { fwrite(STDERR, "[ERROR] " . $e->getMessage() . "\n"); exit(1); } exit(3);' 2>&1 && lock_rc=0 || lock_rc=$?;
+  if [ "$lock_rc" -ne 0 ] && [ "$lock_rc" -ne 3 ]; then
+    echo "[ERROR] moodle.lockConfig could not define moodle.config in config.php; see the error above" >&2;
+    exit 1;
+  fi
+fi
 {{- end }}
 {{- if and (not .codeVolume) (or .redis.password .redis.existingSecret) }}
 case "$REDIS_PASSWORD" in
@@ -175,6 +201,41 @@ final_configurations() {
 protect_config_files() {
   echo "[OVERRIDE] protect_config_files() skipped";
   return 0;
+}
+{{- end }}
+{{- $imageSettings := list "pathtophp" "pathtodu" "enableblogs" "smtphosts" "smtpuser" "smtppass" "smtpsecure" "noreplyaddress" "emailsubjectprefix" "debug" "debugdisplay" }}
+{{- $skip := list }}
+{{- range .lockedCore }}{{- if has . $imageSettings }}{{- $skip = append $skip . }}{{- end }}{{- end }}
+{{- if $skip }}
+# The image's configure_moodle_settings (02-configure-moodle.sh) writes these core settings with
+# admin/cli/cfg.php at every boot, and cfg.php exits 4 on a setting defined in config.php, which
+# stops the boot. moodle.lockConfig defines {{ join ", " $skip }} there, so this is that function with
+# those left out: Moodle uses the moodle.config value whatever the database holds, and set_configs
+# writes it after this. Keep in step with the image's function on an image.tag bump.
+cfg_unless_locked() {
+  case " {{ join " " $skip }} " in
+    *" $1 "*) echo "[OVERRIDE] $1 is locked by moodle.lockConfig, so the image's value is not written" ;;
+    *) php -d max_input_vars=10000 /var/www/html/admin/cli/cfg.php --name="$1" --set="$2" ;;
+  esac
+}
+configure_moodle_settings() {
+  echo "Configuring settings...";
+  cfg_unless_locked pathtophp /usr/bin/php;
+  cfg_unless_locked pathtodu /usr/bin/du;
+  cfg_unless_locked enableblogs 0;
+  cfg_unless_locked smtphosts "$SMTP_HOST:$SMTP_PORT";
+  cfg_unless_locked smtpuser "$SMTP_USER";
+  cfg_unless_locked smtppass "$SMTP_PASSWORD";
+  cfg_unless_locked smtpsecure "$SMTP_PROTOCOL";
+  cfg_unless_locked noreplyaddress "$MOODLE_MAIL_NOREPLY_ADDRESS";
+  cfg_unless_locked emailsubjectprefix "$MOODLE_MAIL_PREFIX";
+  if [ "${DEBUG:-false}" = "true" ]; then
+    cfg_unless_locked debug 32767;
+    cfg_unless_locked debugdisplay 1;
+  else
+    cfg_unless_locked debug 0;
+    cfg_unless_locked debugdisplay 0;
+  fi
 }
 {{- end }}
 install_database() {

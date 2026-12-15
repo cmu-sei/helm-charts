@@ -416,6 +416,7 @@ These are the keys through which a real deployment is expressed: the plugin tree
 | `moodle.preset.key`             | Key within `moodle.preset.existingConfigMap`                                       | `preset.xml` |
 | `moodle.config`                 | Map of component to settings, applied with `set_config()`; `core` is core          | `{}`    |
 | `moodle.config.<c>.<s>`         | A value may be `{existingSecret, key}` instead of a literal, for a sensitive value | —       |
+| `moodle.lockConfig`             | Also define every `moodle.config` setting in `config.php`; read-only in the UI     | `false` |
 | `moodle.preConfigureCommands`   | Shell commands run before Moodle installation and upgrade                          | `""`    |
 | `moodle.postConfigureCommands`  | Shell commands run after Moodle installation and upgrade                           | `""`    |
 | `caBundle.existingConfigMap`    | ConfigMap of private CA certificates added to the image's bundle; see [Custom CA Bundle](#custom-ca-bundle) | `""`    |
@@ -462,6 +463,37 @@ A `moodle.config` value that is a map names a Secret rather than holding the val
 - `moodle.plugins` resolves no dependencies and never removes, so declare every plugin a declared plugin requires
 - Removing an entry drops the code and leaves the database rows; finish with `uninstall_plugins.php`, never `--purge-missing`
 - Both hooks run in the main container; under `readOnlyDirroot.enabled: true` they must not write to dirroot
+
+**Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
+
+With these values, Site administration > General > Login settings shows the two locked settings greyed out and marked "Defined in config.php", while the others on the page stay editable:
+
+```yaml
+moodle:
+  lockConfig: true
+  config:
+    core: { forcelogin: true, guestloginbutton: 0 }
+```
+
+![Moodle Login settings with forcelogin and guestloginbutton read-only and marked Defined in config.php](img/moodle-lockconfig-read-only-settings.png)
+
+- It is all or nothing: every setting in `moodle.config`, Secret references included, or none. There is no per-setting or per-component choice
+- `moodle.enabledPlugins`, `moodle.preset`, `moodle.oidc` and `moodle.postConfigureCommands` are not locked. Some of what they set are database rows, such as active filters, visible modules and the OAuth2 issuer, which `config.php` cannot force
+- The database is still written: `set_config()` runs at every boot as before, so the admin pages show the real value and the database matches
+- Values are strings, as Moodle reads settings from the database: `true` and `false` become `1` and `0`
+- Turning the lock off leaves every value in place, now editable. With an image-generated `config.php` the chart removes its line at the next boot, also from one on `persistence.moodle`
+- A setting `config.php` already defines cannot also be locked, because `config.php` wins over `moodle.config` without the lock too. The chart refuses to render one it always writes there, such as `wwwroot`, the `db*` settings, and the `disableupdateautodeploy` and `uninstallclionly` safeguards (see `moodle.allowWebPluginInstall`). One it writes only in some setups, such as the `session_redis_*` settings with `moodle.redis.host`, stops the boot instead. With your own `config.php` (`readOnlyDirroot.secret.name`) the chart leaves this to the boot check: for a setting that file defines, the pod does not start until you remove it from `moodle.config`
+- The plain values reach the pod in one environment variable, which Linux caps at 128 KiB, so the chart refuses to render a larger set. Give large values, such as theme SCSS, as Secret references, which each travel in their own variable. The list of which variable carries which setting has the same cap
+- A few core settings cannot be forced from `config.php` at all, such as the front page settings Moodle keeps in the site course; locking them changes nothing
+- `admin/cli/cfg.php` refuses to change a setting defined in `config.php`. The image writes `pathtophp`, `pathtodu`, `enableblogs`, the `smtp*` settings, `noreplyaddress`, `emailsubjectprefix`, `debug` and `debugdisplay` with it at every boot, so the chart skips the image's write for each one you lock. With `moodle.oidc.enabled`, the chart refuses to lock what the OIDC setup writes the same way (`curlsecurityallowedport`, `siteadmins`, and `curlsecurityblockedhosts` under `disableCurlSecurityBlockedHosts`), and a locked `auth` that leaves out `oauth2` or comes from a Secret. A `cfg.php` call of your own in `moodle.postConfigureCommands` on a locked setting stops the boot
+- The chart adds one line to `config.php`, before `lib/setup.php`. It reads the values from environment variables, which a running container keeps while the release changes, and the boot writes the database from the same copy. The pod spec carries the list of Secret references and a hash of the plain values, so a container that restarts in an old pod during an upgrade, and reads the new release's values, stops with an error until the rollout replaces the pod, rather than pairing them with its old references. With `updateStrategy.type: RollingUpdate` and a rollout that stalls, such an old pod stays down until the rollout completes or `helm rollback` restores the values. A value in `moodle.config` that renders differently each time, such as one from `randAlphaNum`, never matches its hash, so every pod stops Each boot checks that `config.php` loads the lock, and before `lib/setup.php`, then marks the container as locked. From then on a process in it that is missing a variable or reads a malformed one fails its request rather than serve with the lock off
+- The line does nothing in a pod started without the lock, so turning it off, or rolling back to an older chart, works with a `config.php` that still carries it
+- A sidecar or extra container that loads Moodle's `config.php` needs the main container's `MOODLE_LOCKCONFIG_*` and `MOODLE_CFGSECRET_*` variables and the `chart-scripts` mount at `/opt/sei/custom-scripts` to see the locked values. Without the variables it runs with the lock off, unless it shares `/tmp` with the Moodle container: the boot marks a locked container there, so a process that sees the mark but lacks the variables fails instead of running unlocked
+- With your own `config.php` (`readOnlyDirroot.secret.name`) the chart cannot add the line, and the pod does not start until you add it yourself, before the `require_once` of `lib/setup.php`:
+
+  ```php
+  if (getenv('MOODLE_LOCKCONFIG_VALUES') !== false || is_file('/tmp/.moodle-lockconfig')) { require '/opt/sei/custom-scripts/lock_config.php'; } // moodle.lockConfig
+  ```
 
 **Plugin installation from the web interface is off by default:** the chart sets `$CFG->disableupdateautodeploy` and `$CFG->uninstallclionly`, so Site administration offers neither the plugin installer nor an uninstall button. Declare plugins in `moodle.plugins`, and uninstall with `php admin/cli/uninstall_plugins.php --plugins=<component> --run`.
 
