@@ -468,25 +468,25 @@ foreach ($plugins as $index => $entry) {
             $key = cache_key($component, $url, $version, '', $path, $sha256);
             $current[$component] = $key;
             info("$component <- $path (sha256 " . substr($sha256, 0, 12) . ')');
-        } else if ($url !== '') {
-            $downloadurl = $url;
-            $md5 = null;
-        } else if ($version !== '') {
-            $resolved = query_pluginfo($component, 'plugin=' . rawurlencode("$component@$version"));
-            $downloadurl = $resolved['downloadurl'];
-            $md5 = $resolved['downloadmd5'];
         } else {
-            $resolved = query_pluginfo($component, 'plugin=' . rawurlencode($component) . '&branch=' . rawurlencode($apibranch) . '&minversion=0');
-            if ($disk !== null && bccomp_str($disk, $resolved['version']) === 0) {
-                info("$component floats and the disk already holds {$resolved['version']} on branch $apibranch, skipping");
-                continue;
+            if ($url !== '') {
+                $downloadurl = $url;
+                $md5 = null;
+            } else if ($version !== '') {
+                $resolved = query_pluginfo($component, 'plugin=' . rawurlencode("$component@$version"));
+                $downloadurl = $resolved['downloadurl'];
+                $md5 = $resolved['downloadmd5'];
+            } else {
+                $resolved = query_pluginfo($component, 'plugin=' . rawurlencode($component) . '&branch=' . rawurlencode($apibranch) . '&minversion=0');
+                if ($disk !== null && bccomp_str($disk, $resolved['version']) === 0) {
+                    info("$component floats and the disk already holds {$resolved['version']} on branch $apibranch, skipping");
+                    continue;
+                }
+                $downloadurl = $resolved['downloadurl'];
+                $md5 = $resolved['downloadmd5'];
+                info("$component floats: resolved to version {$resolved['version']} on branch $apibranch");
             }
-            $downloadurl = $resolved['downloadurl'];
-            $md5 = $resolved['downloadmd5'];
-            info("$component floats: resolved to version {$resolved['version']} on branch $apibranch");
-        }
 
-        if ($path === '') {
             info("$component <- $downloadurl");
             http_get($component, $downloadurl, $zip);
 
