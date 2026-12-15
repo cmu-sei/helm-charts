@@ -6,6 +6,9 @@ composer() {
   echo "[OVERRIDE] composer install skipped";
   return 0;
 }
+# Only this boot's POST check may mark the container as locked; a marker kept from an earlier boot,
+# on a /tmp that outlives the container, would load the lock without its inputs.
+rm -f /tmp/.moodle-lockconfig || true;
 # $CFG->alternative_component_cache names a file, and Moodle does not create its parent.
 mkdir -p /var/www/moodledata/localcache || true;
 rm -f /var/www/moodledata/localcache/core_component.php || true;

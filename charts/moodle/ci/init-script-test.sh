@@ -224,4 +224,46 @@ echo 'served';")
 grep -q 'MOODLE_LOCKCONFIG_VALUES is not set' <<<"$out" && ! grep -q '^served$\|^rc=0$' <<<"$out"
 check "in a container the boot marked as locked, the line fails a process that lost the environment" $?
 
+# set_configs writes the database from the inputs the lock forces: with the lock's variables set it
+# takes them over the mounted files, which a rollout refreshes under an old pod; without, the files.
+mkdir -p "$WORK/se/lib" "$WORK/se/course"
+cat > "$WORK/se/config.php" <<'PHP'
+<?php
+$CFG = new stdClass(); $CFG->libdir = '/w/se/lib'; $CFG->dirroot = '/w/se';
+PHP
+cat > "$WORK/se/lib/clilib.php" <<'PHP'
+<?php
+function cli_get_params($o) { global $argv; foreach (array_slice($argv, 1) as $a) { if (preg_match('/^--([^=]+)=(.*)$/', $a, $m)) { $o[$m[1]] = $m[2]; } } return [$o, []]; }
+function cli_error($m) { fwrite(STDERR, "$m\n"); exit(1); }
+function set_config($name, $value, $plugin = null) { echo 'SET ' . ($plugin ?? 'core') . "/$name=$value\n"; }
+PHP
+: > "$WORK/se/course/lib.php"
+echo '{"core":{"forcelogin":"0"}}' > "$WORK/se/plain.json"
+echo '[{"env":"OLD_VAR","plugin":"core","name":"smtppass","secret":"old"}]' > "$WORK/se/refs.json"
+setcfg() { # docker -e args... -> the set_config calls, sorted
+  docker run --rm --user 65534:65534 -e OLD_VAR=oldpw -e NEW_VAR=newpw "$@" -v "$WORK":/w:ro \
+    -v "$WORK/se/config.php":/var/www/html/config.php:ro -v "$CHART/files/setup_environment.php":/s.php:ro \
+    --entrypoint php "$IMAGE" /s.php --step=set_configs --file=/w/se/plain.json --secretsfile=/w/se/refs.json 2>&1 | grep '^SET ' | sort
+}
+out=$(setcfg -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":"1"},"mod_x":{"a":true}}' \
+  -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"NEW_VAR","plugin":"core","name":"smtppass","secret":"new"}]')
+[ "$out" = "$(printf 'SET core/forcelogin=1\nSET core/smtppass=newpw\nSET mod_x/a=1')" ]
+check "with the lock, set_configs writes the pinned values and references, not the mounted files" $?
+out=$(setcfg)
+[ "$out" = "$(printf 'SET core/forcelogin=0\nSET core/smtppass=oldpw')" ]
+check "without the lock, set_configs writes the mounted files as before" $?
+
+# A marker on a /tmp that outlives the container must not carry over: the boot clears it before
+# any lock check, so only this boot's POST preflight can mark the container.
+pre=$(helm template t "$CHART" -f "$CHART/ci/default-values.yaml" --set moodle.lockConfig=true --set moodle.config.core.forcelogin=1 |
+  python3 -c "
+import yaml,sys
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]
+c=[c for c in d['spec']['template']['spec']['containers'] if c['name']=='moodle'][0]
+print([e['value'] for e in c['env'] if e['name']=='PRE_CONFIGURE_COMMANDS'][0])")
+printf '%s\n' "$pre" | grep -m1 -B0 'moodle-lockconfig' > "$WORK/marker.sh"
+out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c 'touch /tmp/.moodle-lockconfig && sh /w/marker.sh && test ! -e /tmp/.moodle-lockconfig && echo cleared' 2>&1)
+[ "$out" = cleared ] && [ "$(printf '%s\n' "$pre" | grep -n 'moodle-lockconfig\|MOODLE_LOCKCONFIG_PREFLIGHT' | head -1 | grep -c 'rm -f')" = 1 ]
+check "the boot clears a marker left by an earlier container before any lock check" $?
+
 exit $fail

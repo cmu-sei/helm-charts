@@ -333,16 +333,24 @@ Validate required values for Moodle deployment
 {{- fail (printf "ERROR: moodle.lockConfig is %q, a %s, and must be true or false. A quoted \"true\" or a word like yes is not a bool, and the chart will not guess which you meant.\n  Either:\n  1. Set moodle.lockConfig=true to define every moodle.config setting in config.php, read-only in the admin pages\n  2. Set moodle.lockConfig=false, or remove it, to leave the settings editable" (toString $moodle.lockConfig) (kindOf $moodle.lockConfig)) }}
 {{- end }}
 {{- if and $moodle.lockConfig $moodle.config }}
-{{- $plainJson := toJson (fromYaml (include "moodle.config.split" .)).plain }}
+{{- $lockSplit := fromYaml (include "moodle.config.split" .) }}
+{{- $plainJson := toJson $lockSplit.plain }}
+{{- $refsJson := toJson ($lockSplit.refs | default list) }}
 {{- if gt (len $plainJson) 130000 }}
 {{- fail (printf "ERROR: moodle.lockConfig=true passes moodle.config's plain values to the pod in one environment variable, and they come to %d bytes. Linux refuses an environment entry over 128 KiB, so the container would never start.\n  Either:\n  1. Move the largest values, such as theme SCSS, out of moodle.config\n  2. Give them as Secret references ({existingSecret, key}), which travel in their own variables\n  3. Set moodle.lockConfig=false" (len $plainJson)) }}
 {{- end }}
-{{/* Settings the chart or the image writes into config.php, which win over moodle.config without the lock too. */}}
-{{- $owned := list "wwwroot" "dataroot" "admin" "dbtype" "dblibrary" "dbhost" "dbname" "dbuser" "dbpass" "prefix" "dboptions" "directorypermissions" "reverseproxy" "sslproxy" "preventexecpath" "alternative_component_cache" "uninstallclionly" "enableanalytics" "routerconfigured" "session_handler_class" "session_redis_host" "session_redis_port" "session_redis_auth" "session_redis_prefix" "session_redis_database" "session_redis_serializer_use_igbinary" }}
+{{- if gt (len $refsJson) 130000 }}
+{{- fail (printf "ERROR: moodle.lockConfig=true passes the list of moodle.config's Secret references, which variable carries which setting, to the pod in one environment variable, and it comes to %d bytes. Linux refuses an environment entry over 128 KiB, so the container would never start.\n  Either:\n  1. Give fewer settings as Secret references, as plain values or outside moodle.config\n  2. Set moodle.lockConfig=false" (len $refsJson)) }}
+{{- end }}
+{{/* Settings the chart or the image writes into config.php, which win over moodle.config without the lock too.
+     A config.php from readOnlyDirroot.secret.name is the site's own, so lock_config.php checks that one at boot. */}}
+{{- if not ((.Values.readOnlyDirroot | default dict).secret | default dict).name }}
+{{- $owned := list "wwwroot" "dataroot" "admin" "dbtype" "dblibrary" "dbhost" "dbport" "dbname" "dbuser" "dbpass" "prefix" "dboptions" "directorypermissions" "reverseproxy" "sslproxy" "preventexecpath" "alternative_component_cache" "uninstallclionly" "enableanalytics" "routerconfigured" "session_handler_class" "session_redis_host" "session_redis_port" "session_redis_auth" "session_redis_prefix" "session_redis_database" "session_redis_serializer_use_igbinary" }}
 {{- if not $moodle.allowWebPluginInstall }}{{- $owned = append $owned "disableupdateautodeploy" }}{{- end }}
 {{- range $name := fromJsonArray (include "moodle.config.lockedCore" .) }}
 {{- if has $name $owned }}
 {{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.%s, which the chart already defines in config.php. config.php wins over moodle.config with or without the lock, and the lock refuses to replace it, so every pod would fail at boot.\n  Either:\n  1. Remove %s from moodle.config.core and set it through the chart's own value for it\n  2. Set moodle.lockConfig=false" $name $name) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

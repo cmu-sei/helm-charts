@@ -254,6 +254,16 @@ BIG=$(mktemp); python3 -c 'print("moodle:\n  config:\n    theme_boost:\n      sc
 rejects "locked plain values over the environment limit are rejected" "Linux refuses an environment entry over 128 KiB" -f "$BIG" --set moodle.lockConfig=true
 renders "the same values without lockConfig render" -f "$BIG"
 rm -f "$BIG"
+REFS=$(mktemp); python3 -c '
+print("moodle:\n  config:\n    core:")
+for i in range(1000): print("      setting_%04d_%s: {existingSecret: s, key: k}" % (i, "x" * 80))' > "$REFS"
+rejects "a locked Secret reference list over the environment limit is rejected" "list of moodle.config's Secret references" -f "$REFS" --set moodle.lockConfig=true
+renders "the same references without lockConfig render" -f "$REFS"
+rm -f "$REFS"
+rejects "locking dbport, which the image writes into config.php, is rejected" "locks moodle.config.core.dbport" \
+  --set moodle.lockConfig=true --set moodle.config.core.dbport=5433
+renders "with its own config.php the chart leaves those settings to the boot check" --set moodle.lockConfig=true \
+  --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine --set moodle.config.core.enableanalytics=1
 rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
 rejects "lockConfig as a quoted true is rejected" "must be true or false" --set-string moodle.lockConfig=true
 
