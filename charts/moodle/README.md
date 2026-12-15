@@ -498,8 +498,8 @@ podAnnotations:
   local-plugins/mod_example-sha256: "<sha256sum of mod_example.zip>"
 ```
 
-- A ConfigMap holds at most 1 MiB, base64 included; ship a larger plugin on a PVC or in an image
-- Changing the ConfigMap does not restart the pods, since the chart's checksum covers only its own ConfigMaps and Secrets. Change the `podAnnotations` value above in the same upgrade, or run `kubectl rollout restart` on the release's Deployment (`<release>-moodle`, or `<release>` when the release name contains `moodle`)
+- A ConfigMap holds at most 1 MiB, counting its `data` values and the decoded bytes of its `binaryData`; ship a larger plugin on a PVC or in an image
+- Changing the ConfigMap does not restart the pods, since the chart's checksum covers only its own ConfigMaps and Secrets. Change the `podAnnotations` value above in the same upgrade, or run `kubectl rollout restart` on the release's Deployment, which carries the chart's full name (`<release>-moodle` unless `global.fullnameOverride` or `global.nameOverride` changes it)
 
 **Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
 

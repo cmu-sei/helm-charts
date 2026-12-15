@@ -9,6 +9,7 @@ set -u
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.4}"
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "skip: docker is not available"; exit 0; }
+command -v python3 >/dev/null || { echo "skip: python3 is not available to build the test archives"; exit 0; }
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 fail=0
 check() { if [ "$2" -eq 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -61,6 +62,13 @@ check "a declared version the archive matches is placed" $?
 fresh; out=$(place '[{"name":"mod_example","path":"/w/src/mod_example.zip","version":"2026020200"}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'declares version 2026020200 and the archive is 2026010100' <<<"$out"
 check "a declared version the archive does not match fails" $?
+fresh; mkzip "$WORK/src/pin.zip" mod_example 2026010100 pinned
+place '[{"name":"mod_example","path":"/w/src/pin.zip","version":"2026010100"}]' >/dev/null; before=$(marker)
+mkzip "$WORK/src/pin.zip" mod_example 2026020200 newer
+out=$(place '[{"name":"mod_example","path":"/w/src/pin.zip","version":"2026010100"}]')
+grep -q '^rc=1$' <<<"$out" && grep -q 'declares version 2026010100 and the archive is 2026020200' <<<"$out" \
+  && [ "$(content)" = pinned ] && [ "$(marker)" = "$before" ]
+check "an archive that fails its version pin leaves the working tree and its marker in place" $?
 
 fresh; mkzip "$WORK/src/other.zip" mod_other 2026010100 x
 out=$(place '[{"name":"mod_example","path":"/w/src/other.zip","optional":true}]')
@@ -85,11 +93,36 @@ fresh; cp "$WORK/src/mod_example.zip" "$WORK/src/old.zip"
 place '[{"name":"mod_example","path":"/w/src/old.zip"}]' >/dev/null
 mv "$WORK/src/old.zip" "$WORK/src/moved.zip"
 out=$(place '[{"name":"mod_example","path":"/w/src/moved.zip"}]')
-grep -q '^rc=0$' <<<"$out" && grep -q 'mod_example <- /w/src/moved.zip' <<<"$out"
+grep -q '^rc=0$' <<<"$out" && grep -q 'mod_example <- /w/src/moved.zip' <<<"$out" && grep -qF '"path":"\/w\/src\/moved.zip"' <<<"$(marker)"
+check "an unchanged file moved to another path is placed again, and its marker records the new path" $?
 rm "$WORK/src/moved.zip"; rm -rf "$WORK/tree/mod/example"
 out=$(place '[{"name":"mod_example","path":"/w/src/moved.zip"}]')
-grep -q '^rc=0$' <<<"$out" && grep -q 'placing the cached copy' <<<"$out"
-check "an unchanged file moved to another path is placed again, so the cache covers its new path" $?
+grep -q '^rc=0$' <<<"$out" && grep -q 'placing the cached copy' <<<"$out" && [ "$(content)" = second ]
+check "after the move, the cache covers the new path" $?
+
+# Two builds cached from one path: with the file gone, the newest intact one comes back, ordered by
+# a stored time finer than a second, and a damaged newest one is passed over for the next.
+CP='[{"name":"mod_example","path":"/w/src/c.zip"}]'
+fresh; mkzip "$WORK/src/c.zip" mod_example 2026010100 one; s1=$(sha "$WORK/src/c.zip"); place "$CP" >/dev/null
+mkzip "$WORK/src/c.zip" mod_example 2026010100 two; s2=$(sha "$WORK/src/c.zip"); place "$CP" >/dev/null
+stored() { # sha, stored time -> sets it on the cache entry holding that archive; prints the entry's zip
+  python3 - "$WORK/cache" "$1" "$2" <<'PY'
+import glob, json, sys
+for f in glob.glob(sys.argv[1] + '/*.json'):
+    m = json.load(open(f))
+    if m.get('sha256') == sys.argv[2]:
+        m['stored'] = float(sys.argv[3]); json.dump(m, open(f, 'w')); print(f[:-5] + '.zip')
+PY
+}
+gone() { rm -f "$WORK/src/c.zip"; rm -rf "$WORK/tree/mod/example"; place "$CP"; }
+stored "$s1" 5000.7 >/dev/null; stored "$s2" 5000.2 >/dev/null; out=$(gone)
+grep -q '^rc=0$' <<<"$out" && [ "$(content)" = one ]; r1=$?
+stored "$s1" 6000.2 >/dev/null; stored "$s2" 6000.7 >/dev/null; out=$(gone)
+grep -q '^rc=0$' <<<"$out" && [ "$(content)" = two ] && [ $r1 -eq 0 ]
+check "with the file gone, the cache restores the archive stored last, within the same second" $?
+z2=$(stored "$s2" 7000.9); printf 'damage' >> "$z2"; stored "$s1" 7000.1 >/dev/null; out=$(gone)
+grep -q '^rc=0$' <<<"$out" && grep -q 'does not match its checksum' <<<"$out" && [ "$(content)" = one ]
+check "a damaged newest cached archive is passed over for the one before it" $?
 
 fresh; cp "$WORK/src/mod_example.zip" "$WORK/src/gone.zip"
 place '[{"name":"mod_example","path":"/w/src/gone.zip"}]' >/dev/null
@@ -98,6 +131,13 @@ out=$(place '[{"name":"mod_example","path":"/w/src/gone.zip"}]')
 grep -q '^rc=1$' <<<"$out" && ! grep -q 'keeping version' <<<"$out"
 check "a path entry without a version never floats: a missing file does not keep the tree on disk" $?
 
+fresh; place "$EX" >/dev/null; out=$(place '[{"name":"mod_example"}]')
+grep -q '^rc=1$' <<<"$out" && ! grep -q 'keeping version' <<<"$out"
+check "a tree placed from a path does not satisfy a floating entry when the plugins directory is down" $?
+
+fresh; out=$(place '[{"name":"mod_example","path":""}]')
+grep -q '^rc=1$' <<<"$out" && grep -q 'path is set but empty' <<<"$out" && ! grep -q 'pluginfo' <<<"$out"
+check "an empty path fails instead of falling through to the plugins directory" $?
 fresh; out=$(place '[{"name":"mod_example","path":"/w/src/mod_example.zip","url":"https://example.org/x.zip"}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'path and url are both set' <<<"$out"
 check "path and url together fail" $?

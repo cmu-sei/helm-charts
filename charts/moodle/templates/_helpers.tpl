@@ -681,8 +681,13 @@ Validate required values for Moodle deployment
 {{/* Validate Code Tree Mounts */}}
 {{- if $readOnlyDirroot.enabled }}
 {{- $roDirrootMessage := "ERROR: %s mounts %s inside the code tree with readOnlyDirroot.enabled=true.\n  A mount there hides every file the image ships under it whether or not it sets readOnly, and at a path the image does not ship the container cannot start at all.\n  Either:\n  1. Declare the code in moodle.plugins with its own url, which accepts any url and not only the Moodle plugins directory, or with a path to a zip archive mounted outside the code tree\n  2. Build an image from the Moodle image with the code already in the tree\n  3. Add an entry to initContainers that mounts the dirroot volume at /seed and writes the code there" }}
-{{- range $index, $mount := (.Values.extraVolumeMounts | default list) }}
-{{- $mountPath := $mount.mountPath | default "" }}
+{{/* Judged as rendered, since extraVolumeMounts may be a template string. */}}
+{{- $roMounts := list }}
+{{- if .Values.extraVolumeMounts }}
+{{- $roMounts = include "moodle.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | fromYamlArray }}
+{{- end }}
+{{- range $index, $mount := $roMounts }}
+{{- $mountPath := (kindIs "map" $mount) | ternary ($mount.mountPath | default "") "" }}
 {{- if or (eq $mountPath "/var/www/html") (hasPrefix "/var/www/html/" $mountPath) }}
 {{- fail (printf $roDirrootMessage (printf "extraVolumeMounts[%d]" $index) $mountPath) }}
 {{- end }}
@@ -816,9 +821,14 @@ Validate required values for Moodle deployment
 {{- if and (hasKey $plugin "optional") (not (kindIs "bool" $plugin.optional)) }}
 {{- fail (printf "ERROR: moodle.plugins[%d].optional is %s, not a boolean, and a quoted \"false\" would read as true.\n  Example: optional: true" $index ($plugin.optional | toString)) }}
 {{- end }}
-{{- if $plugin.path }}
-{{- $pluginPath := tpl (toString $plugin.path) $ }}
-{{- if $plugin.url }}
+{{- if hasKey $plugin "path" }}
+{{/* Judged as rendered and trimmed, the way plugins.json carries them and place_plugins.php reads them. */}}
+{{- $pluginPath := trim (tpl (toString ($plugin.path | default "")) $) }}
+{{- $pluginUrl := trim (tpl (toString ($plugin.url | default "")) $) }}
+{{- if not $pluginPath }}
+{{- fail (printf "ERROR: moodle.plugins[%d].path is set but empty, and an empty path would send the plugin to the Moodle plugins directory instead.\n  Either:\n  1. Give the absolute path where extraVolumeMounts puts the archive, such as /opt/plugins/%s.zip\n  2. Remove path to download the plugin" $index (toString $plugin.name)) }}
+{{- end }}
+{{- if $pluginUrl }}
 {{- fail (printf "ERROR: moodle.plugins[%d] sets both path and url. path places the plugin from a zip archive inside the pod and url downloads one, and the chart will not guess which you meant.\n  Either:\n  1. Remove url to place the plugin from %s\n  2. Remove path to download it from the url" $index $pluginPath) }}
 {{- end }}
 {{- if not (hasPrefix "/" $pluginPath) }}
