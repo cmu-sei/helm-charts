@@ -210,12 +210,12 @@ out=$(render --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.nam
 grep -q 'still loads /opt/sei/custom-scripts/lock_config.php' <<<"$pre"; check "lockConfig=false with your own config.php refuses a leftover require" $?
 out=$(render --set moodle.lockConfig=true --set readOnlyDirroot.enabled=true); [ $? -eq 0 ] && grep -q '^  lock_config.php: ' <<<"$out" \
   && grep -q -- '- name: chart-scripts' <<<"$out"; check "lockConfig with an empty moodle.config renders, and still ships the file config.php loads" $?
-out=$(render "${LOCKCFG[@]}"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q 'cfg_unless_locked' <<<"$pre"
+out=$(render "${LOCKCFG[@]}"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q '^configure_moodle_settings() {$' <<<"$pre"
 check "lockConfig without a setting the image writes keeps the image's configure_moodle_settings" $?
 out=$(render "${LOCKCFG[@]}" --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
-grep -q '^  case " debug smtphosts " in$' <<<"$pre" && grep -q '^configure_moodle_settings() {$' <<<"$pre"
-check "lockConfig on settings the image writes at boot skips exactly those in configure_moodle_settings" $?
-out=$(render --set moodle.config.core.smtphosts=mail:25); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q 'cfg_unless_locked' <<<"$pre"
+grep -q '^configure_moodle_settings() {$' <<<"$pre"
+check "lockConfig on settings the image writes at boot overrides configure_moodle_settings" $?
+out=$(render --set moodle.config.core.smtphosts=mail:25); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q '^configure_moodle_settings() {$' <<<"$pre"
 check "the same settings without lockConfig leave the image's function alone" $?
 OIDCV=(--set moodle.oidc.enabled=true --set moodle.oidc.name=Keycloak --set moodle.oidc.discoveryUrl=https://id.example.com/.well-known/openid-configuration --set moodle.oidc.clientId=c --set moodle.oidc.clientSecret=s)
 rejects "lockConfig on a setting the OIDC setup writes is rejected" "locks moodle.config.core.curlsecurityallowedport" "${OIDCV[@]}" \

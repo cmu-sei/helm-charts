@@ -5,7 +5,8 @@
 # a file, and a data package whose ICU version differs from the image's. Needs docker, helm and
 # python3 with PyYAML, and the Alpine mirror; lint-charts.sh runs it, and it skips without docker.
 # It also runs the moodle.lockConfig steps that edit the image-generated config.php, as rendered,
-# against a config.php of the shape the image's install.php writes.
+# against a config.php of the shape the image's install.php writes, and the configure_moodle_settings
+# override that skips locked settings.
 set -u
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.4}"
@@ -113,5 +114,25 @@ out=$(lockrun lock-delete.sh); [ "$out" = "count=0 before=0 mode=444" ]; check "
 printf '%s\n' '<?php' '$CFG = new stdClass();' > "$WORK/config.php"
 out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c 'cp /w/config.php /var/www/html/config.php && sh /w/lock-insert.sh' 2>&1)
 [ $? -ne 0 ] && grep -q 'has no require_once of lib/setup.php' <<<"$out"; check "the lockConfig insert fails the boot on a config.php without lib/setup.php" $?
+
+# moodle.lockConfig on settings the image writes with cfg.php at boot: the rendered override skips
+# exactly the locked ones. php is stubbed, so this checks which writes the override would make.
+helm template t "$CHART" -f "$CHART/ci/default-values.yaml" --set moodle.lockConfig=true \
+  --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0 | python3 -c "
+import yaml,sys
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]['spec']['template']['spec']
+pre=[e['value'] for e in d['containers'][0]['env'] if e['name']=='PRE_CONFIGURE_COMMANDS'][0].splitlines()
+i=next(n for n,l in enumerate(pre) if l.startswith('cfg_unless_locked() {'))
+j=next(n for n,l in enumerate(pre) if l.startswith('configure_moodle_settings() {'))
+k=next(n for n in range(j,len(pre)) if pre[n]=='}')
+print('php() { echo \"wrote \${4#--name=}\"; }')
+print('\n'.join(pre[i:k+1]))
+print('configure_moodle_settings')" > "$WORK/lock-cfg.sh"
+out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" /w/lock-cfg.sh 2>&1)
+wrote=$(sed -n 's/^wrote //p' <<<"$out" | sort | tr '\n' ' ')
+echo "     image settings written: $wrote"
+[ "$wrote" = "debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtophp smtppass smtpsecure smtpuser " ] \
+  && [ "$(grep -c 'is locked by moodle.lockConfig' <<<"$out")" = 2 ]
+check "the configure_moodle_settings override skips the locked settings and writes the rest" $?
 
 exit $fail

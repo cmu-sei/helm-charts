@@ -908,11 +908,10 @@ alike, as a sorted JSON list. Empty while the lock is off.
 {{- $names := list -}}
 {{- $moodle := .Values.moodle | default dict -}}
 {{- if and $moodle.lockConfig $moodle.config -}}
-{{- $split := fromYaml (include "moodle.config.split" .) -}}
-{{- $names = keys ((index $split.plain "core") | default dict) -}}
-{{- range $split.refs }}{{- if eq .plugin "core" }}{{- $names = append $names .name }}{{- end }}{{- end }}
+{{- $cfg := fromYaml (tpl (toYaml $moodle.config) .) -}}
+{{- $names = keys ((index $cfg "core") | default dict) -}}
 {{- end -}}
-{{- toJson ($names | uniq | sortAlpha) -}}
+{{- toJson ($names | sortAlpha) -}}
 {{- end -}}
 
 {{/*
