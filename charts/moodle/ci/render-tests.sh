@@ -178,4 +178,50 @@ bad=[(c["name"],m["name"]) for c in cs for m in c.get("volumeMounts",[]) if m["n
 sys.exit(1 if bad or not any(c["name"] in ("side","pre") for c in cs) else 0)' <<<"$out"
 check "every container mount, custom ones included, references an emitted volume" $?
 
+# moodle.lockConfig
+env_of() { # env var name, rendered manifests -> that Moodle container env value
+  python3 -c '
+import sys,yaml
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get("kind")=="Deployment"][0]["spec"]["template"]["spec"]
+print(next((e.get("value","") for c in d["containers"] for e in c.get("env",[]) if e["name"]==sys.argv[1]), ""))' "$1" <<<"$2"
+}
+LOCKCFG=(--set moodle.lockConfig=true --set moodle.config.core.forcelogin=1 --set moodle.config.mod_customcert.verifyallcertificates=true)
+out=$(render); [ "$(count 'lock_config\.php' "$out")" = 0 ]; check "lockConfig unset renders no lock_config.php" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true)
+cfg=$(python3 -c '
+import sys,yaml
+print([x for x in yaml.safe_load_all(sys.stdin) if x and x.get("kind")=="Secret" and x["metadata"]["name"].endswith("-config")][0]["stringData"]["config.php"])' <<<"$out")
+grep -q "^require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig$" <<<"$cfg"; check "lockConfig with readOnlyDirroot renders the require in config.php" $?
+awk '/lock_config\.php/{l=NR} /lib\/setup\.php/{s=NR} END{exit !(l && s && l < s)}' <<<"$cfg"; check "the require comes before lib/setup.php" $?
+grep -q '^  lock_config.php: ' <<<"$out"; check "lockConfig ships lock_config.php in the scripts ConfigMap" $?
+out=$(render "${LOCKCFG[@]}"); post=$(env_of POST_CONFIGURE_COMMANDS "$out"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -q "/i require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig\" /var/www/html/config.php" <<<"$post" \
+  && ! grep -q 'removed its line' <<<"$pre"; check "lockConfig with an image config.php renders the insert step and not the delete step" $?
+out=$(render --set moodle.lockConfig=false); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); post=$(env_of POST_CONFIGURE_COMMANDS "$out")
+grep -q "sed -i '/\\\\/\\\\/ moodle\\\\.lockConfig\$/d' /var/www/html/config.php" <<<"$pre" && ! grep -q 'lock_config\.php' <<<"$post"
+check "lockConfig=false with an image config.php renders the delete step, before config.php is loaded" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true --set moodle.config.logstore_xapi.password.existingSecret=lrs --set moodle.config.logstore_xapi.password.key=pw)
+grep -q 'config-secrets.json: .*MOODLE_CFGSECRET_0' <<<"$out" && grep -q -- '- name: MOODLE_CFGSECRET_0' <<<"$out"
+check "lockConfig with a Secret reference renders config-secrets.json and MOODLE_CFGSECRET_0" $?
+out=$(render "${LOCKCFG[@]}" --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -q 'does not load the lock before lib/setup.php' <<<"$pre" && grep -q '^  lock_config.php: ' <<<"$out"
+check "lockConfig with your own config.php renders the pre-configure check" $?
+out=$(render --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -q 'still loads /opt/sei/custom-scripts/lock_config.php' <<<"$pre"; check "lockConfig=false with your own config.php refuses a leftover require" $?
+out=$(render --set moodle.lockConfig=true --set readOnlyDirroot.enabled=true); [ $? -eq 0 ] && grep -q '^  lock_config.php: ' <<<"$out" \
+  && grep -q -- '- name: chart-scripts' <<<"$out"; check "lockConfig with an empty moodle.config renders, and still ships the file config.php loads" $?
+out=$(render "${LOCKCFG[@]}"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q 'cfg_unless_locked' <<<"$pre"
+check "lockConfig without a setting the image writes keeps the image's configure_moodle_settings" $?
+out=$(render "${LOCKCFG[@]}" --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
+grep -q '^  case " debug smtphosts " in$' <<<"$pre" && grep -q '^configure_moodle_settings() {$' <<<"$pre"
+check "lockConfig on settings the image writes at boot skips exactly those in configure_moodle_settings" $?
+out=$(render --set moodle.config.core.smtphosts=mail:25); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q 'cfg_unless_locked' <<<"$pre"
+check "the same settings without lockConfig leave the image's function alone" $?
+OIDCV=(--set moodle.oidc.enabled=true --set moodle.oidc.name=Keycloak --set moodle.oidc.discoveryUrl=https://id.example.com/.well-known/openid-configuration --set moodle.oidc.clientId=c --set moodle.oidc.clientSecret=s)
+rejects "lockConfig on a setting the OIDC setup writes is rejected" "locks moodle.config.core.curlsecurityallowedport" "${OIDCV[@]}" \
+  --set moodle.lockConfig=true --set moodle.config.core.curlsecurityallowedport=443
+renders "the same setting with OIDC and no lock renders" "${OIDCV[@]}" --set moodle.config.core.curlsecurityallowedport=443
+rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
+rejects "lockConfig as a quoted true is rejected" "must be true or false" --set-string moodle.lockConfig=true
+
 exit $fail

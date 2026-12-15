@@ -20,6 +20,24 @@ if ! grep -q alternative_component_cache /var/www/html/config.php; then
   echo "[ERROR]   \$CFG->alternative_component_cache = \"/var/www/moodledata/localcache/core_component.php\";" >&2;
   exit 1;
 fi
+{{- if .moodle.lockConfig }}
+if ! awk '/lock_config\.php/ && !l { l = NR } /require_once.*lib\/setup\.php/ && !s { s = NR } END { exit !(l && (!s || l < s)) }' /var/www/html/config.php; then
+  echo "[ERROR] moodle.lockConfig is true and the config.php supplied through readOnlyDirroot.secret.name" >&2;
+  echo "[ERROR] does not load the lock before lib/setup.php, so every moodle.config setting would stay" >&2;
+  echo "[ERROR] editable in the admin pages while the pod stays Ready." >&2;
+  echo "[ERROR] Add this line to your config.php, before require_once(__DIR__ . '/lib/setup.php'):" >&2;
+  echo "[ERROR]   require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig" >&2;
+  exit 1;
+fi
+{{- else }}
+if grep -q 'lock_config\.php' /var/www/html/config.php; then
+  echo "[ERROR] moodle.lockConfig is false and the config.php supplied through readOnlyDirroot.secret.name" >&2;
+  echo "[ERROR] still loads /opt/sei/custom-scripts/lock_config.php. The chart ships that file only while" >&2;
+  echo "[ERROR] moodle.lockConfig is true, so every request would fail on the missing file." >&2;
+  echo "[ERROR] Either remove the lock_config.php line from your config.php, or set moodle.lockConfig=true." >&2;
+  exit 1;
+fi
+{{- end }}
 {{- if .redis.host }}
 if ! grep -q "session_handler_class" /var/www/html/config.php || ! grep -q "session_redis_host" /var/www/html/config.php; then
   echo "[ERROR] moodle.redis.host is set and the config.php supplied through" >&2;
@@ -37,6 +55,16 @@ if ! grep -q "session_handler_class" /var/www/html/config.php || ! grep -q "sess
   exit 1;
 fi
 {{- end }}
+{{- end }}
+{{- if and (not .codeVolume) (not .moodle.lockConfig) }}
+# moodle.lockConfig is off. A config.php that outlives the pod (persistence.moodle) can still carry
+# the line an earlier release added, and the file it loads is no longer shipped, so every PHP call
+# from here on, the install and upgrade checks included, would fail. Drop it before any of them.
+if [ -f /var/www/html/config.php ] && grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
+  sed -i '/\/\/ moodle\.lockConfig$/d' /var/www/html/config.php;
+  chmod 0444 /var/www/html/config.php;
+  echo "[INIT] moodle.lockConfig is off: removed its line from config.php";
+fi
 {{- end }}
 {{- if and (not .codeVolume) (or .redis.password .redis.existingSecret) }}
 case "$REDIS_PASSWORD" in
@@ -175,6 +203,41 @@ final_configurations() {
 protect_config_files() {
   echo "[OVERRIDE] protect_config_files() skipped";
   return 0;
+}
+{{- end }}
+{{- $imageSettings := list "pathtophp" "pathtodu" "enableblogs" "smtphosts" "smtpuser" "smtppass" "smtpsecure" "noreplyaddress" "emailsubjectprefix" "debug" "debugdisplay" }}
+{{- $skip := list }}
+{{- range .lockedCore }}{{- if has . $imageSettings }}{{- $skip = append $skip . }}{{- end }}{{- end }}
+{{- if $skip }}
+# The image's configure_moodle_settings (02-configure-moodle.sh) writes these core settings with
+# admin/cli/cfg.php at every boot, and cfg.php exits 4 on a setting defined in config.php, which
+# stops the boot. moodle.lockConfig defines {{ join ", " $skip }} there, so this is that function with
+# those left out: Moodle uses the moodle.config value whatever the database holds, and set_configs
+# writes it after this. Keep in step with the image's function on an image.tag bump.
+cfg_unless_locked() {
+  case " {{ join " " $skip }} " in
+    *" $1 "*) echo "[OVERRIDE] $1 is locked by moodle.lockConfig, so the image's value is not written" ;;
+    *) php -d max_input_vars=10000 /var/www/html/admin/cli/cfg.php --name="$1" --set="$2" ;;
+  esac
+}
+configure_moodle_settings() {
+  echo "Configuring settings...";
+  cfg_unless_locked pathtophp /usr/bin/php;
+  cfg_unless_locked pathtodu /usr/bin/du;
+  cfg_unless_locked enableblogs 0;
+  cfg_unless_locked smtphosts "$SMTP_HOST:$SMTP_PORT";
+  cfg_unless_locked smtpuser "$SMTP_USER";
+  cfg_unless_locked smtppass "$SMTP_PASSWORD";
+  cfg_unless_locked smtpsecure "$SMTP_PROTOCOL";
+  cfg_unless_locked noreplyaddress "$MOODLE_MAIL_NOREPLY_ADDRESS";
+  cfg_unless_locked emailsubjectprefix "$MOODLE_MAIL_PREFIX";
+  if [ "${DEBUG:-false}" = "true" ]; then
+    cfg_unless_locked debug 32767;
+    cfg_unless_locked debugdisplay 1;
+  else
+    cfg_unless_locked debug 0;
+    cfg_unless_locked debugdisplay 0;
+  fi
 }
 {{- end }}
 install_database() {

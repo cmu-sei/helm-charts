@@ -12,7 +12,7 @@
 {{- $presetKey := $preset.key | default "preset.xml" }}
 {{- $presetFile := ternary (printf "/opt/sei/preset/%s" $presetKey) "/opt/sei/custom-scripts/preset.xml" (ne (toString ($preset.existingConfigMap | default "")) "") }}
 {{- $presetWanted := or $preset.name $preset.xml $preset.existingConfigMap }}
-{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.plugins $moodle.enabledPlugins $presetWanted ($moodle.redis | default dict).host }}
+{{- $scripts := or $oidc.enabled $moodle.postConfigureCommands $moodle.config $moodle.lockConfig $moodle.plugins $moodle.enabledPlugins $presetWanted ($moodle.redis | default dict).host }}
 {{- $readOnlyDirroot := .Values.readOnlyDirroot | default dict }}
 {{- $codeVolume := $readOnlyDirroot.enabled }}
 {{- $configSplit := dict "plain" dict "refs" list }}
@@ -740,7 +740,7 @@ spec:
             - name: SYNC_MOODLE_CODE
               value: "never"
             {{- end }}
-            {{- $preCtx := dict "Values" .Values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files "codeVolume" $codeVolume "maxPods" $maxPods "moodle" $moodle "multiPod" $multiPod "oidc" $oidc "pluginCacheDir" $pluginCacheDir "redis" $redis "secretConfig" $secretConfig "webRoot" $webRoot }}
+            {{- $preCtx := dict "Values" .Values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files "codeVolume" $codeVolume "maxPods" $maxPods "moodle" $moodle "multiPod" $multiPod "oidc" $oidc "pluginCacheDir" $pluginCacheDir "redis" $redis "secretConfig" $secretConfig "webRoot" $webRoot "lockedCore" (fromJsonArray (include "moodle.config.lockedCore" .)) }}
             - name: PRE_CONFIGURE_COMMANDS
               value: |
                 {{- tpl (.Files.Get "files/pre-configure.sh") $preCtx | nindent 16 }}
@@ -758,6 +758,19 @@ spec:
                 {{- if $redis.database }}
                 update_or_add_config_value "\$CFG->session_redis_database" "{{ $redis.database | int }}"
                 {{- end }}
+                {{- end }}
+                {{- if $moodle.lockConfig }}
+                # System: Load moodle.lockConfig from config.php, once, just before lib/setup.php.
+                # update_or_add_config_value writes only "$key = value;", so this is its own sed;
+                # pre-configure.sh removes the line again when lockConfig is turned off.
+                if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
+                  sed -i "/^[[:space:]]*require_once(.*\/lib\/setup\.php/i require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig" /var/www/html/config.php
+                  if ! grep -q '// moodle\.lockConfig$' /var/www/html/config.php; then
+                    echo "[ERROR] moodle.lockConfig is true and config.php has no require_once of lib/setup.php to load the lock before" >&2
+                    exit 1
+                  fi
+                  chmod 0444 /var/www/html/config.php
+                fi
                 {{- end }}
                 {{- end }}
                 {{- if $moodle.plugins }}

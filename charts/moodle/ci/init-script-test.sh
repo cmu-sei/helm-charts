@@ -4,6 +4,8 @@
 # fallback to the image's files, required=true, a package the install upgrades, and a path that is
 # a file, and a data package whose ICU version differs from the image's. Needs docker, helm and
 # python3 with PyYAML, and the Alpine mirror; lint-charts.sh runs it, and it skips without docker.
+# It also runs the moodle.lockConfig steps that edit the image-generated config.php, as rendered,
+# against a config.php of the shape the image's install.php writes.
 set -u
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.4}"
@@ -77,5 +79,39 @@ vol '! test -e /p/bin/gs'; check "an upgraded image package triggers the fallbac
 
 render --set 'systemPackages.packages={ghostscript}' --set 'systemPackages.paths={/etc/hostname}' > "$WORK/file.sh"
 run "$WORK/file.sh"; [ $? -ne 0 ] && grep -q "is a file in the image" "$WORK/file.sh.log"; check "a path that is a file in the image is refused" $?
+
+# moodle.lockConfig: the POST_CONFIGURE insert and the PRE_CONFIGURE delete, on the image as nobody
+lockstep() { # helm args, then the line the block starts with -> that block, up to its closing fi
+  local start=$1; shift
+  helm template t "$CHART" -f "$CHART/ci/default-values.yaml" "$@" | python3 -c "
+import yaml,sys
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]['spec']['template']['spec']
+env={e['name']:e.get('value','') for e in d['containers'][0]['env']}
+lines=(env['POST_CONFIGURE_COMMANDS']+'\n'+env['PRE_CONFIGURE_COMMANDS']).splitlines()
+i=next(n for n,l in enumerate(lines) if l.startswith(sys.argv[1]))
+j=next(n for n in range(i,len(lines)) if lines[n]=='fi')
+print('\n'.join(lines[i:j+1]))" "$start"
+}
+lockstep "if ! grep -q '// moodle" --set moodle.lockConfig=true > "$WORK/lock-insert.sh"
+lockstep "if [ -f /var/www/html/config.php ] && grep -q '// moodle" > "$WORK/lock-delete.sh"
+chmod a+rx "$WORK" # the steps run as nobody, as in the pod
+grep -q 'sed -i' "$WORK/lock-insert.sh" && grep -q 'sed -i' "$WORK/lock-delete.sh"; check "lockConfig insert and delete steps were extracted" $?
+printf '%s\n' '<?php  // Moodle configuration file' '' 'unset($CFG);' 'global $CFG;' '$CFG = new stdClass();' '' \
+  "\$CFG->wwwroot   = 'https://moodle.example.com';" "require_once(__DIR__ . '/lib/setup.php');" '' > "$WORK/config.php"
+lockrun() { # script, steps... -> output of the last step's checks
+  docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c '
+    set -e; cp /w/config.php /var/www/html/config.php; chmod 0444 /var/www/html/config.php
+    for s in "$@"; do sh "/w/$s"; done
+    c=/var/www/html/config.php
+    echo "count=$(grep -c "moodle\.lockConfig" $c) before=$(awk "/lock_config\.php/{l=NR} /lib\/setup\.php/{s=NR} END{print (l && l < s) ? 1 : 0}" $c) mode=$(stat -c %a $c)"' sh "$@"
+}
+out=$(lockrun lock-insert.sh lock-insert.sh); echo "     insert twice: $out"
+[ "$out" = "count=1 before=1 mode=444" ]; check "the lockConfig insert run twice leaves one line, before lib/setup.php, at 0444" $?
+out=$(lockrun lock-insert.sh lock-delete.sh | tail -1); echo "     insert then delete: $out"
+[ "$out" = "count=0 before=0 mode=444" ]; check "the lockConfig delete removes the line and keeps 0444" $?
+out=$(lockrun lock-delete.sh); [ "$out" = "count=0 before=0 mode=444" ]; check "the lockConfig delete leaves a config.php without the line alone" $?
+printf '%s\n' '<?php' '$CFG = new stdClass();' > "$WORK/config.php"
+out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" -c 'cp /w/config.php /var/www/html/config.php && sh /w/lock-insert.sh' 2>&1)
+[ $? -ne 0 ] && grep -q 'has no require_once of lib/setup.php' <<<"$out"; check "the lockConfig insert fails the boot on a config.php without lib/setup.php" $?
 
 exit $fail

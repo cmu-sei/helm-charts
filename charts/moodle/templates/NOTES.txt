@@ -31,3 +31,14 @@
 {{- else }}
     kubectl get secret --namespace {{ .Release.Namespace }} {{ include "moodle.admin.secretName" . }} -o jsonpath="{.data.{{ $secretKey }}}" | base64 --decode
 {{- end }}
+{{- if $moodle.lockConfig }}
+{{- $locked := 0 }}
+{{- if $moodle.config }}
+{{- $split := fromYaml (include "moodle.config.split" $) }}
+{{- range $component, $settings := $split.plain }}{{- $locked = add $locked (len $settings) }}{{- end }}
+{{- $locked = add $locked (len $split.refs) }}
+{{- end }}
+
+3. moodle.lockConfig is on: {{ $locked }} moodle.config setting{{ if ne (int $locked) 1 }}s are{{ else }} is{{ end }} defined in config.php and read-only
+   in the admin pages. moodle.enabledPlugins, moodle.preset and moodle.oidc are not locked.
+{{- end }}

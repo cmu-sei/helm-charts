@@ -416,6 +416,7 @@ These are the keys through which a real deployment is expressed: the plugin tree
 | `moodle.preset.key`             | Key within `moodle.preset.existingConfigMap`                                       | `preset.xml` |
 | `moodle.config`                 | Map of component to settings, applied with `set_config()`; `core` is core          | `{}`    |
 | `moodle.config.<c>.<s>`         | A value may be `{existingSecret, key}` instead of a literal, for a sensitive value | —       |
+| `moodle.lockConfig`             | Also define every `moodle.config` setting in `config.php`; read-only in the UI     | `false` |
 | `moodle.preConfigureCommands`   | Shell commands run before Moodle installation and upgrade                          | `""`    |
 | `moodle.postConfigureCommands`  | Shell commands run after Moodle installation and upgrade                           | `""`    |
 | `caBundle.existingConfigMap`    | ConfigMap of private CA certificates added to the image's bundle; see [Custom CA Bundle](#custom-ca-bundle) | `""`    |
@@ -441,6 +442,22 @@ moodle:
 ```
 
 A `moodle.config` value that is a map names a Secret rather than holding the value: the chart passes it to the container from that Secret, so it never appears in `values.yaml` or in any rendered manifest. Use it for an API key, token, password or any other sensitive value. It must carry exactly `existingSecret` and `key`.
+
+**Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
+
+- It is all or nothing: every setting in `moodle.config`, Secret references included, or none. There is no per-setting or per-component choice
+- `moodle.enabledPlugins`, `moodle.preset`, `moodle.oidc` and `moodle.postConfigureCommands` are not locked. Some of what they set are database rows, such as active filters, visible modules and the OAuth2 issuer, which `config.php` cannot force
+- The database is still written: `set_config()` runs at every boot as before, so the admin pages show the real value and the database matches
+- Values are strings, as Moodle reads settings from the database: `true` and `false` become `1` and `0`
+- Turning the lock off leaves every value in place, now editable. With an image-generated `config.php` the chart removes its line at the next boot, also from one on `persistence.moodle`
+- A few core settings cannot be forced from `config.php` at all, such as the front page settings Moodle keeps in the site course; locking them changes nothing
+- `admin/cli/cfg.php` refuses to change a setting defined in `config.php`. The image writes `pathtophp`, `pathtodu`, `enableblogs`, the `smtp*` settings, `noreplyaddress`, `emailsubjectprefix`, `debug` and `debugdisplay` with it at every boot, so the chart skips the image's write for each one you lock. With `moodle.oidc.enabled`, the chart refuses to lock `curlsecurityallowedport`, `curlsecurityblockedhosts` and `siteadmins`, which the OIDC setup writes the same way
+- The chart adds one line to `config.php`, before `lib/setup.php`, which reads the values from the files it already mounts. If a file cannot be read, or a referenced Secret's variable is missing, requests fail rather than serve with the lock off
+- With your own `config.php` (`readOnlyDirroot.secret.name`) the chart cannot add the line, and the pod does not start until you add it yourself, before the `require_once` of `lib/setup.php`. Remove it again before setting `lockConfig` back to `false`, because the file it loads is then no longer shipped:
+
+  ```php
+  require '/opt/sei/custom-scripts/lock_config.php'; // moodle.lockConfig
+  ```
 
 | Field      | Effect                                                                      |
 | ---------- | --------------------------------------------------------------------------- |

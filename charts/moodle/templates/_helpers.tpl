@@ -328,6 +328,20 @@ Validate required values for Moodle deployment
 {{- end }}
 {{- end }}
 
+{{/* Validate Config Lock */}}
+{{- if and (hasKey $moodle "lockConfig") (not (kindIs "bool" $moodle.lockConfig)) }}
+{{- fail (printf "ERROR: moodle.lockConfig is %q, a %s, and must be true or false. A quoted \"true\" or a word like yes is not a bool, and the chart will not guess which you meant.\n  Either:\n  1. Set moodle.lockConfig=true to define every moodle.config setting in config.php, read-only in the admin pages\n  2. Set moodle.lockConfig=false, or remove it, to leave the settings editable" (toString $moodle.lockConfig) (kindOf $moodle.lockConfig)) }}
+{{- end }}
+{{- $oidcCfg := $moodle.oidc | default dict -}}
+{{- if and $moodle.lockConfig $oidcCfg.enabled }}
+{{- $lockedCore := fromJsonArray (include "moodle.config.lockedCore" .) }}
+{{- range $name := list "curlsecurityallowedport" "curlsecurityblockedhosts" "siteadmins" }}
+{{- if has $name $lockedCore }}
+{{- fail (printf "ERROR: moodle.lockConfig=true locks moodle.config.core.%s, and moodle.oidc.enabled=true writes that setting at boot (configure_oidc.sh, through admin/cli/cfg.php). cfg.php refuses to change a setting defined in config.php, so the OIDC step and the pod would fail on every boot.\n  Either:\n  1. Remove %s from moodle.config.core and let the OIDC setup manage it\n  2. Set moodle.lockConfig=false\n  3. Set moodle.oidc.enabled=false" $name $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{/* Validate Removed OIDC CA Certificate */}}
 {{- if ($moodle.oidc | default dict).caCert }}
 {{- fail "ERROR: moodle.oidc.caCert was removed in chart 0.4.0. It reached only the OIDC setup script. Plugin downloads, and plugins that verify TLS such as the Crucible ones, read /etc/ssl/certs/ca-certificates.crt and never trusted it.\n  Either:\n  1. Put the provider's CA in a ConfigMap or Secret, name it in caBundle, and remove moodle.oidc.caCert. The chart adds it to the image's bundle\n  2. Remove moodle.oidc.caCert if the provider's certificate already chains to a public root" }}
@@ -884,6 +898,21 @@ Returns {plain: <config without references>, refs: [{plugin,name,secret,key,env}
   {{- if $keep }}{{- $_ := set $plain $plugin $keep -}}{{- end }}
 {{- end }}
 {{- toYaml (dict "plain" $plain "refs" $refs) -}}
+{{- end -}}
+
+{{/*
+The core settings moodle.lockConfig defines in config.php, plain values and Secret references
+alike, as a sorted JSON list. Empty while the lock is off.
+*/}}
+{{- define "moodle.config.lockedCore" -}}
+{{- $names := list -}}
+{{- $moodle := .Values.moodle | default dict -}}
+{{- if and $moodle.lockConfig $moodle.config -}}
+{{- $split := fromYaml (include "moodle.config.split" .) -}}
+{{- $names = keys ((index $split.plain "core") | default dict) -}}
+{{- range $split.refs }}{{- if eq .plugin "core" }}{{- $names = append $names .name }}{{- end }}{{- end }}
+{{- end -}}
+{{- toJson ($names | uniq | sortAlpha) -}}
 {{- end -}}
 
 {{/*
