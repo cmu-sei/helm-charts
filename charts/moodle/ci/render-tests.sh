@@ -236,6 +236,8 @@ renders "locked blocked hosts render when the OIDC setup leaves them alone" "${O
   --set moodle.lockConfig=true --set moodle.config.core.curlsecurityblockedhosts=x
 rejects "a locked auth without oauth2 under OIDC is rejected" "does not include oauth2" "${OIDCV[@]}" --set moodle.lockConfig=true --set moodle.config.core.auth=manual
 renders "a locked auth with oauth2 under OIDC renders" "${OIDCV[@]}" --set moodle.lockConfig=true --set 'moodle.config.core.auth=manual\,oauth2'
+a=$(render --set moodle.config.core.forcelogin=1 | grep 'checksum/config:'); b=$(render --set moodle.config.core.forcelogin=0 | grep 'checksum/config:')
+[ -n "$a" ] && [ "$a" != "$b" ]; check "changing a plain moodle.config value rolls the pods, so set_configs applies it" $?
 rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
 rejects "lockConfig as a quoted true is rejected" "must be true or false" --set-string moodle.lockConfig=true
 

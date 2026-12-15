@@ -80,7 +80,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ printf "%s%s" (include (print $.Template.BasePath "/configmap.yaml") .) (include (print $.Template.BasePath "/secret-oidc.yaml") .) | sha256sum }}
+        checksum/config: {{ printf "%s%s%s" (include (print $.Template.BasePath "/configmap.yaml") .) (include (print $.Template.BasePath "/secret-oidc.yaml") .) (include (print $.Template.BasePath "/secret-settings.yaml") .) | sha256sum }}
         {{- if $codeVolume }}
         checksum/config-php: {{ include (print $.Template.BasePath "/secret-config.yaml") . | sha256sum }}
         {{- end }}
