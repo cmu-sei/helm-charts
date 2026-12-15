@@ -158,9 +158,17 @@ moodle:
   ##       url: https://example.org/moodle-plugins/qtype_mojomatch_2026060800.zip
   ##       version: "2026060800"
   ##
-  ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only);
+  ## path places a zip archive from a file inside the pod instead, with no network. Mount it
+  ## with extraVolumes and extraVolumeMounts; path and url are exclusive, and version is optional:
+  ##     - name: mod_example
+  ##       path: /opt/plugins/mod_example.zip
+  ## The tree is replaced whenever the file's sha256, or its path, differs from the one it was placed from.
+  ##
+  ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only, never one placed from a path);
   ## the last archive placed, from the plugin cache (see persistence.plugincache); skipping the
   ## plugin if it is marked optional: true and not yet installed. Anything else stops the pod.
+  ## An entry that no longer names a path, whose tree on disk was placed from one, stops the pod rather than
+  ## being skipped when its own source is down and nothing is cached for it.
   ## A plugin depending on a skipped one is skipped too if optional, else the pod stops.
   ##     - {name: block_example, url: https://plugins.example.org/block_example.zip, version: "2026010100", optional: true}
   ##

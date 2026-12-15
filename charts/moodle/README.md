@@ -447,6 +447,7 @@ A `moodle.config` value that is a map names a Secret rather than holding the val
 | ---------- | --------------------------------------------------------------------------- |
 | `name`     | Floats; resolved from the Moodle plugins directory at every pod start        |
 | `url`      | Fetches from a URL you give instead of the Moodle plugins directory          |
+| `path`     | Places a zip archive from an absolute path inside the pod, with no network   |
 | `version`  | Pins the version and acts as a cache key; a tree already at it is left alone |
 | `optional` | `true` lets the pod start without the plugin when it can't be fetched or found in the cache |
 
@@ -454,15 +455,52 @@ A `moodle.config` value that is a map names a Secret rather than holding the val
 
 - `url` and `version` are not substitutes, so declare both when you set `url`; changing either re-fetches the plugin
 - Plugins are re-fetched on every pod start unless the code tree is on a volume that outlives the pod: a named PVC at one replica, in either dirroot mode
-- When a fetch fails, the chart tries, in order: the tree already on disk (floating plugins only); the last archive it placed, from the plugin cache; skipping the plugin if it is `optional: true`. Otherwise the pod does not start
+- When a fetch fails, the chart tries, in order: the tree already on disk (floating plugins only, and never one placed from a `path`); the last archive it placed, from the plugin cache; skipping the plugin if it is `optional: true`. Otherwise the pod does not start
 - The plugin cache lives in `moodledata/.chart-plugin-cache`, so on the default `emptyDir` dataroot it does not outlive the pod. Set `persistence.plugincache.enabled: true` to give it its own claim (`ReadWriteMany` above one pod). It keeps, per declared plugin, the archive the current values use and the one before it, so a pod still on the previous values during a rollout keeps a fallback; plugins no longer declared are dropped
 - `optional: true` covers a plugin the site has not installed yet. One already installed that cannot be fetched or found in the cache stops the boot after the install or upgrade step, rather than serve with its code missing. A skipped plugin is left out of `moodle.enabledPlugins` for that boot
 - A declared plugin whose `$plugin->dependencies` names a skipped one is skipped too when it is optional, and stops the boot when it is not. So does a plugin whose type is a subplugin type only a skipped plugin could have declared
 - A bad archive (wrong component, wrong version, not a zip) stops the pod even for an optional plugin, because the values are wrong rather than the source being down
+- An entry that no longer names a `path`, whose tree on disk was placed from one, stops the pod when its own source can't be fetched and nothing in the plugin cache replaces it, even if it is `optional: true`: skipping it would leave the local build running in its place. Nothing is deleted
+- `path` and `url` are exclusive. With `path`, `version` is optional; when given, the archive must be at it, as with `url`. A `path` plugin never floats and never queries the plugins directory
+- A `path` plugin is replaced whenever the file's sha256 differs from the one recorded when its tree was placed, even at the same version, or the file has moved to another path. It is left alone when both match and its tree is at any `version` the entry pins
+- A missing or unreadable `path` file counts as a failed fetch, so the fallbacks above apply: the last archive placed from that path, from the plugin cache; then skipping it if `optional: true`; otherwise the pod does not start, with the path in the message
+- With `readOnlyDirroot.enabled: true`, plugins are placed in the `seed-dirroot` init container, before your `initContainers` run, so the file must come from a volume that already holds it, such as a ConfigMap, Secret or PVC. Without `readOnlyDirroot`, plugins are placed in the Moodle container, after every init container, so an init container may also write it
 - A version pin binds the parent plugin, never its subplugins
 - `moodle.plugins` resolves no dependencies and never removes, so declare every plugin a declared plugin requires
 - Removing an entry drops the code and leaves the database rows; finish with `uninstall_plugins.php`, never `--purge-missing`
 - Both hooks run in the main container; under `readOnlyDirroot.enabled: true` they must not write to dirroot
+
+**A plugin from a ConfigMap:** put the zip under `binaryData` (`kubectl create configmap moodle-local-plugins --from-file=mod_example.zip` does this), mount it outside the code tree, and declare its path:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: moodle-local-plugins
+binaryData:
+  mod_example.zip: UEsDBBQAAAAIA...   # base64 -w0 mod_example.zip
+```
+
+```yaml
+extraVolumes:
+  - name: local-plugins
+    configMap:
+      name: moodle-local-plugins
+extraVolumeMounts:
+  - name: local-plugins
+    mountPath: /opt/plugins
+    readOnly: true
+moodle:
+  plugins:
+    - name: mod_example
+      path: /opt/plugins/mod_example.zip
+podAnnotations:
+  # Change with the file, so the pods restart and place it
+  local-plugins/mod_example-sha256: "<sha256sum of mod_example.zip>"
+```
+
+- A ConfigMap holds at most 1 MiB, counting its `data` values and the decoded bytes of its `binaryData`; ship a larger plugin on a PVC or in an image
+- Changing the ConfigMap does not restart the pods, since the chart's checksum covers only its own ConfigMaps and Secrets. Change the `podAnnotations` value above in the same upgrade, or run `kubectl rollout restart` on the release's Deployment. It carries the chart's full name: `<release>-moodle`, or `<release>` when the release name already contains `moodle`, unless `global.fullnameOverride` or `global.nameOverride` changes it
 
 **Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
 

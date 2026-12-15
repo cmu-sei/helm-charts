@@ -274,6 +274,35 @@ renders "dbport, which only the image writes, can be locked with the chart's own
   --set readOnlyDirroot.enabled=true --set moodle.config.core.dbport=5433
 renders "with its own config.php the chart leaves those settings to the boot check" --set moodle.lockConfig=true \
   --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.name=mine --set moodle.config.core.enableanalytics=1
+out=$(render --set 'moodle.plugins[0].name=mod_example' --set 'moodle.plugins[0].path=/opt/plugins/mod_example.zip' --set-string 'moodle.plugins[0].version=2026010100')
+grep -qF 'plugins.json: "[{\"name\":\"mod_example\",\"path\":\"/opt/plugins/mod_example.zip\",\"version\":\"2026010100\"}]"' <<<"$out"
+check "a plugin with path renders into plugins.json" $?
+out=$(render --set readOnlyDirroot.enabled=true --set 'moodle.plugins[0].name=mod_example' --set 'moodle.plugins[0].path=/opt/plugins/mod_example.zip' \
+  --set 'extraVolumes[0].name=local-plugins' --set 'extraVolumes[0].configMap.name=plugins' \
+  --set 'extraVolumeMounts[0].name=local-plugins' --set 'extraVolumeMounts[0].mountPath=/opt/plugins')
+python3 -c "
+import yaml,sys
+d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]['spec']['template']['spec']
+seed=[c for c in d['initContainers'] if c['name']=='seed-dirroot'][0]
+sys.exit(not any(m['mountPath']=='/opt/plugins' for m in seed['volumeMounts']))" <<<"$out"
+check "with readOnlyDirroot, a mount outside the code tree reaches seed-dirroot, where path is read" $?
+rejects "a plugin with an empty path is rejected" "path is set but empty" --set 'moodle.plugins[0].name=mod_example' --set-string 'moodle.plugins[0].path='
+TPLV=$(mktemp); printf '%s\n' 'moodle:' '  plugins:' '    - name: mod_example' "      path: '{{ \"\" }}'" > "$TPLV"
+rejects "a plugin whose path renders empty is rejected" "path is set but empty" -f "$TPLV"
+printf '%s\n' 'moodle:' '  plugins:' '    - name: mod_example' '      path: /opt/plugins/mod_example.zip' "      url: '{{ \"\" }}'" > "$TPLV"
+renders "a path beside a url that renders empty renders, as plugins.json carries no url" -f "$TPLV"
+rm -f "$TPLV"
+renders "a path with surrounding spaces renders, as place_plugins.php trims it" --set 'moodle.plugins[0].name=mod_example' --set 'moodle.plugins[0].path= /opt/plugins/mod_example.zip'
+MOUNTS=$(mktemp); printf '%s\n' 'readOnlyDirroot: {enabled: true}' 'extraVolumes: [{name: local-plugins, configMap: {name: plugins}}]' \
+  'extraVolumeMounts: |' '  - name: local-plugins' '    mountPath: /opt/plugins' > "$MOUNTS"
+renders "with readOnlyDirroot, extraVolumeMounts as a template string outside the code tree renders" -f "$MOUNTS"
+sed -i 's#mountPath: /opt/plugins#mountPath: /var/www/html/local/x#' "$MOUNTS"
+rejects "with readOnlyDirroot, extraVolumeMounts as a template string inside the code tree is rejected" "mounts /var/www/html/local/x inside the code tree" -f "$MOUNTS"
+rm -f "$MOUNTS"
+rejects "a plugin with both path and url is rejected" "sets both path and url" \
+  --set 'moodle.plugins[0].name=mod_example' --set 'moodle.plugins[0].path=/opt/plugins/mod_example.zip' --set 'moodle.plugins[0].url=https://example.org/mod_example.zip'
+rejects "a plugin with a relative path is rejected" 'path is "plugins/mod_example.zip", not an absolute path' \
+  --set 'moodle.plugins[0].name=mod_example' --set 'moodle.plugins[0].path=plugins/mod_example.zip'
 rejects "lockConfig as a string is rejected" "moodle.lockConfig is \"yes\", a string" --set-string moodle.lockConfig=yes
 rejects "lockConfig as a quoted true is rejected" "must be true or false" --set-string moodle.lockConfig=true
 
