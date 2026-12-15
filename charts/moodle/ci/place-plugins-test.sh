@@ -64,6 +64,8 @@ grep -q '^rc=1$' <<<"$out" && grep -q 'declares version 2026020200 and the archi
 check "a declared version the archive does not match fails" $?
 fresh; mkzip "$WORK/src/pin.zip" mod_example 2026010100 pinned
 place '[{"name":"mod_example","path":"/w/src/pin.zip","version":"2026010100"}]' >/dev/null; before=$(marker)
+python3 -c "import json,sys; m=json.loads(sys.argv[1]); sys.exit(not (m['path']=='/w/src/pin.zip' and m['version']=='2026010100' and m['sha256']==sys.argv[2]))" "$before" "$(sha "$WORK/src/pin.zip")"
+check "a pinned path plugin records its path, version and sha256 before the mismatch below" $?
 mkzip "$WORK/src/pin.zip" mod_example 2026020200 newer
 out=$(place '[{"name":"mod_example","path":"/w/src/pin.zip","version":"2026010100"}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'declares version 2026010100 and the archive is 2026020200' <<<"$out" \
@@ -105,6 +107,12 @@ check "after the move, the cache covers the new path" $?
 CP='[{"name":"mod_example","path":"/w/src/c.zip"}]'
 fresh; mkzip "$WORK/src/c.zip" mod_example 2026010100 one; s1=$(sha "$WORK/src/c.zip"); place "$CP" >/dev/null
 mkzip "$WORK/src/c.zip" mod_example 2026010100 two; s2=$(sha "$WORK/src/c.zip"); place "$CP" >/dev/null
+python3 - "$WORK/cache" <<'PY'
+import glob, json, sys
+stored = [json.load(open(f))['stored'] for f in glob.glob(sys.argv[1] + '/*.json')]
+sys.exit(not (len(stored) == 2 and all(isinstance(t, float) and t != int(t) for t in stored)))
+PY
+check "the cache records when it stored an archive to a fraction of a second" $?
 stored() { # sha, stored time -> sets it on the cache entry holding that archive; prints the entry's zip
   python3 - "$WORK/cache" "$1" "$2" <<'PY'
 import glob, json, sys
@@ -134,6 +142,10 @@ check "a path entry without a version never floats: a missing file does not keep
 fresh; place "$EX" >/dev/null; out=$(place '[{"name":"mod_example"}]')
 grep -q '^rc=1$' <<<"$out" && ! grep -q 'keeping version' <<<"$out"
 check "a tree placed from a path does not satisfy a floating entry when the plugins directory is down" $?
+fresh; place "$EX" >/dev/null; out=$(place '[{"name":"mod_example","optional":true}]')
+grep -q '^rc=0$' <<<"$out" && grep -q 'removing the build placed from /w/src/mod_example.zip' <<<"$out" \
+  && [ ! -d "$WORK/tree/mod/example" ] && [ "$(cat "$WORK/tree/.chart-plugins-skipped.json")" = '["mod_example"]' ]
+check "an optional floating entry skipped while the directory is down removes a tree placed from a path" $?
 
 fresh; out=$(place '[{"name":"mod_example","path":""}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'path is set but empty' <<<"$out" && ! grep -q 'pluginfo' <<<"$out"

@@ -455,7 +455,7 @@ A `moodle.config` value that is a map names a Secret rather than holding the val
 
 - `url` and `version` are not substitutes, so declare both when you set `url`; changing either re-fetches the plugin
 - Plugins are re-fetched on every pod start unless the code tree is on a volume that outlives the pod: a named PVC at one replica, in either dirroot mode
-- When a fetch fails, the chart tries, in order: the tree already on disk (floating plugins only); the last archive it placed, from the plugin cache; skipping the plugin if it is `optional: true`. Otherwise the pod does not start
+- When a fetch fails, the chart tries, in order: the tree already on disk (floating plugins only, and never one placed from a `path`); the last archive it placed, from the plugin cache; skipping the plugin if it is `optional: true`. Otherwise the pod does not start
 - The plugin cache lives in `moodledata/.chart-plugin-cache`, so on the default `emptyDir` dataroot it does not outlive the pod. Set `persistence.plugincache.enabled: true` to give it its own claim (`ReadWriteMany` above one pod). It keeps, per declared plugin, the archive the current values use and the one before it, so a pod still on the previous values during a rollout keeps a fallback; plugins no longer declared are dropped
 - `optional: true` covers a plugin the site has not installed yet. One already installed that cannot be fetched or found in the cache stops the boot after the install or upgrade step, rather than serve with its code missing. A skipped plugin is left out of `moodle.enabledPlugins` for that boot
 - A declared plugin whose `$plugin->dependencies` names a skipped one is skipped too when it is optional, and stops the boot when it is not. So does a plugin whose type is a subplugin type only a skipped plugin could have declared
@@ -499,7 +499,7 @@ podAnnotations:
 ```
 
 - A ConfigMap holds at most 1 MiB, counting its `data` values and the decoded bytes of its `binaryData`; ship a larger plugin on a PVC or in an image
-- Changing the ConfigMap does not restart the pods, since the chart's checksum covers only its own ConfigMaps and Secrets. Change the `podAnnotations` value above in the same upgrade, or run `kubectl rollout restart` on the release's Deployment, which carries the chart's full name (`<release>-moodle` unless `global.fullnameOverride` or `global.nameOverride` changes it)
+- Changing the ConfigMap does not restart the pods, since the chart's checksum covers only its own ConfigMaps and Secrets. Change the `podAnnotations` value above in the same upgrade, or run `kubectl rollout restart` on the release's Deployment. It carries the chart's full name: `<release>-moodle`, or `<release>` when the release name already contains `moodle`, unless `global.fullnameOverride` or `global.nameOverride` changes it
 
 **Locking `moodle.config`:** `moodle.lockConfig: true` also defines every `moodle.config` setting in `config.php`, core settings as `$CFG->name` and plugin settings as `$CFG->forced_plugin_settings[component][name]`. Moodle then uses those values on every request whatever the database holds, and the admin pages show them as "Defined in config.php", read-only. No admin can change them in the UI, even between restarts.
 

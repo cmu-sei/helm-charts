@@ -164,7 +164,7 @@ moodle:
   ##       path: /opt/plugins/mod_example.zip
   ## The tree is replaced whenever the file's sha256 differs from the one it was placed from.
   ##
-  ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only);
+  ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only, never one placed from a path);
   ## the last archive placed, from the plugin cache (see persistence.plugincache); skipping the
   ## plugin if it is marked optional: true and not yet installed. Anything else stops the pod.
   ## A plugin depending on a skipped one is skipped too if optional, else the pod stops.

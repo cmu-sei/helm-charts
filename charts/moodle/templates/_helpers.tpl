@@ -687,7 +687,8 @@ Validate required values for Moodle deployment
 {{- $roMounts = include "moodle.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | fromYamlArray }}
 {{- end }}
 {{- range $index, $mount := $roMounts }}
-{{- $mountPath := (kindIs "map" $mount) | ternary ($mount.mountPath | default "") "" }}
+{{- $mountPath := "" }}
+{{- if kindIs "map" $mount }}{{- $mountPath = $mount.mountPath | default "" }}{{- end }}
 {{- if or (eq $mountPath "/var/www/html") (hasPrefix "/var/www/html/" $mountPath) }}
 {{- fail (printf $roDirrootMessage (printf "extraVolumeMounts[%d]" $index) $mountPath) }}
 {{- end }}
