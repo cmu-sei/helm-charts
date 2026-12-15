@@ -152,6 +152,10 @@ check "the POST preflight fails a config.php that loads the lock after lib/setup
 cfgwith "\$CFG->wwwroot = 'x';" "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"wwwroot":"y"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]')
 [ "$(grep -c 'core/wwwroot is already defined' <<<"$out")" = 1 ] && grep -q 'see the error above' <<<"$out" && grep -q '^rc=1$' <<<"$out"
 check "the PRE preflight stops the boot on a value the lock refuses, before the image's own PHP steps" $?
+cfgwith "ini_set('display_errors', '0'); ini_set('log_errors', '0');" "\$CFG->wwwroot = 'x';" "$GUARD" "$SETUP"
+out=$(preflight lock-post.sh -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"wwwroot":"y"}}' -e 'MOODLE_LOCKCONFIG_REFS=[]')
+[ "$(grep -c 'core/wwwroot is already defined' <<<"$out")" = 1 ] && grep -q '^rc=1$' <<<"$out"
+check "the POST preflight shows the lock's error once, from a config.php that hides PHP's errors" $?
 cfgwith "$GUARD" "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup' <<<"$out"
 check "the PRE preflight passes a good config.php without reaching past lib/setup.php's config stage" $?
 cfgwith "$SETUP"; out=$(preflight lock-pre.sh "${LE[@]}"); grep -q '^rc=0$' <<<"$out" && ! grep -q 'past setup\|ERROR' <<<"$out"
