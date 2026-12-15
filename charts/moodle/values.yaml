@@ -167,6 +167,7 @@ moodle:
   ## A failed fetch falls back, in order, to: the tree already on disk (floating plugins only, never one placed from a path);
   ## the last archive placed, from the plugin cache (see persistence.plugincache); skipping the
   ## plugin if it is marked optional: true and not yet installed. Anything else stops the pod.
+  ## A tree placed from a path stops the pod instead when its entry now names another source that is down.
   ## A plugin depending on a skipped one is skipped too if optional, else the pod stops.
   ##     - {name: block_example, url: https://plugins.example.org/block_example.zip, version: "2026010100", optional: true}
   ##

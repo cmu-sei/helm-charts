@@ -110,7 +110,8 @@ mkzip "$WORK/src/c.zip" mod_example 2026010100 two; s2=$(sha "$WORK/src/c.zip");
 python3 - "$WORK/cache" <<'PY'
 import glob, json, sys
 stored = [json.load(open(f))['stored'] for f in glob.glob(sys.argv[1] + '/*.json')]
-sys.exit(not (len(stored) == 2 and all(isinstance(t, float) and t != int(t) for t in stored)))
+# A write can land on a whole second, so one fractional time of the two is enough.
+sys.exit(not (len(stored) == 2 and any(isinstance(t, float) and t != int(t) for t in stored)))
 PY
 check "the cache records when it stored an archive to a fraction of a second" $?
 stored() { # sha, stored time -> sets it on the cache entry holding that archive; prints the entry's zip
@@ -142,10 +143,11 @@ check "a path entry without a version never floats: a missing file does not keep
 fresh; place "$EX" >/dev/null; out=$(place '[{"name":"mod_example"}]')
 grep -q '^rc=1$' <<<"$out" && ! grep -q 'keeping version' <<<"$out"
 check "a tree placed from a path does not satisfy a floating entry when the plugins directory is down" $?
+grep -q 'the tree on disk was placed from /w/src/mod_example.zip' <<<"$out"; check "  ...and says the tree on disk came from a path it no longer names" $?
 fresh; place "$EX" >/dev/null; out=$(place '[{"name":"mod_example","optional":true}]')
-grep -q '^rc=0$' <<<"$out" && grep -q 'removing the build placed from /w/src/mod_example.zip' <<<"$out" \
-  && [ ! -d "$WORK/tree/mod/example" ] && [ "$(cat "$WORK/tree/.chart-plugins-skipped.json")" = '["mod_example"]' ]
-check "an optional floating entry skipped while the directory is down removes a tree placed from a path" $?
+grep -q '^rc=1$' <<<"$out" && grep -q 'the tree on disk was placed from /w/src/mod_example.zip' <<<"$out" \
+  && [ "$(content)" = second ] && ! grep -q 'skipped this boot' <<<"$out"
+check "an optional entry that no longer names a path stops the boot, rather than skip and leave the local build running" $?
 
 fresh; out=$(place '[{"name":"mod_example","path":""}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'path is set but empty' <<<"$out" && ! grep -q 'pluginfo' <<<"$out"
