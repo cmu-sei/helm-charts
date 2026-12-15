@@ -505,12 +505,6 @@ foreach ($plugins as $index => $entry) {
             info("$component: warning: {$e->getMessage()}; keeping version $disk already on disk");
             continue;
         }
-        if ($path === '' && $disk !== null && ($marker['path'] ?? '') !== '') {
-            // The tree on disk is a local build from an earlier path declaration, not the plugin this
-            // entry names. Skipping it, even when optional, would leave that build running.
-            fail($component, "{$e->getMessage()}; the tree on disk was placed from {$marker['path']}, which this declaration "
-                . 'no longer names, so it is not kept in its place. Make the source reachable, or declare the path again');
-        }
         $cached = cache_lookup($cache, $component, $key);
         if ($cached === null && $path !== '') {
             // The file is gone or could not be read, so the newest intact archive placed from this
@@ -530,6 +524,12 @@ foreach ($plugins as $index => $entry) {
                 fail($component, "cannot copy the cached copy $cached into $zip");
             }
             $fromcache = true;
+        } else if ($path === '' && ($marker['path'] ?? '') !== '') {
+            // The tree on disk is a local build from an earlier path declaration, not the plugin this
+            // entry names, and nothing cached replaces it. Skipping it, even when optional, would
+            // leave that build running.
+            fail($component, "{$e->getMessage()}; the tree on disk was placed from {$marker['path']}, which this declaration "
+                . 'no longer names, and no cached copy replaces it. Make the source reachable, or declare the path again');
         } else if ($optional) {
             info("$component: warning: {$e->getMessage()}; optional and not cached, so it is skipped this boot");
             $skipped[] = $component;

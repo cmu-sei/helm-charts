@@ -149,6 +149,23 @@ grep -q '^rc=1$' <<<"$out" && grep -q 'the tree on disk was placed from /w/src/m
   && [ "$(content)" = second ] && ! grep -q 'skipped this boot' <<<"$out"
 check "an optional entry that no longer names a path stops the boot, rather than skip and leave the local build running" $?
 
+# A url entry whose archive is cached is restored over a local build when the url is down, as before.
+UE='[{"name":"mod_example","url":"https://example.org/mod_example.zip","version":"2026010100"}]'
+fresh; mkzip "$WORK/src/url.zip" mod_example 2026010100 fromurl
+ukey=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo "mod_example-" . substr(hash("sha256", json_encode([$argv[1], $argv[2], ""])), 0, 16);' https://example.org/mod_example.zip 2026010100)
+cp "$WORK/src/url.zip" "$WORK/cache/$ukey.zip"
+printf '{"component":"mod_example","url":"https://example.org/mod_example.zip","version":"2026010100","sha256":"%s","stored":1000.5}\n' "$(sha "$WORK/src/url.zip")" > "$WORK/cache/$ukey.json"
+place "$EX" >/dev/null; [ "$(content)" = second ]; r=$?
+out=$(place "$UE")
+grep -q '^rc=0$' <<<"$out" && grep -q 'placing the cached copy' <<<"$out" && [ "$(content)" = fromurl ] && [ $r -eq 0 ]
+check "a url entry, after a path, is restored from its own cached archive over the local build while the url is down" $?
+
+# A local build whose version.php the installer cannot parse is still known by its marker.
+fresh; mkzip "$WORK/src/odd.zip" mod_example "(int) '2026010100'" odd
+place '[{"name":"mod_example","path":"/w/src/odd.zip"}]' >/dev/null; out=$(place '[{"name":"mod_example","optional":true}]')
+grep -q '^rc=1$' <<<"$out" && grep -q 'the tree on disk was placed from /w/src/odd.zip' <<<"$out" && [ "$(content)" = odd ]
+check "a local build with a version the installer cannot parse still stops an optional entry that no longer names its path" $?
+
 fresh; out=$(place '[{"name":"mod_example","path":""}]')
 grep -q '^rc=1$' <<<"$out" && grep -q 'path is set but empty' <<<"$out" && ! grep -q 'pluginfo' <<<"$out"
 check "an empty path fails instead of falling through to the plugins directory" $?
