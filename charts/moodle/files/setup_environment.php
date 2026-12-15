@@ -436,10 +436,11 @@ function preset_exists_by_name($name) {
 }
 
 function set_configs($options) {
-    // With moodle.lockConfig the pod carries its own copy of both inputs in the environment, fixed
-    // at pod start like the MOODLE_CFGSECRET_n values. Writing from those keeps the database equal to
-    // what lock_config.php forces, and keeps a container restarting in an old pod mid-rollout from
-    // pairing the new release's mapping, refreshed in the mounted files, with its old variables.
+    // With moodle.lockConfig both inputs are in the environment, where lock_config.php reads them
+    // and, as config.php loaded it above, has checked them against the pod spec. Writing from those
+    // keeps the database equal to what it forces, and keeps a container restarting in an old pod
+    // mid-rollout from pairing the new release's mapping, refreshed in the mounted files, with its
+    // old variables.
     $pinned = getenv('MOODLE_LOCKCONFIG_VALUES');
     if ($pinned !== false) {
         $plain = json_decode($pinned, true);

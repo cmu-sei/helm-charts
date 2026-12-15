@@ -198,6 +198,11 @@ awk '/lock_config\.php/{l=NR} /lib\/setup\.php/{s=NR} END{exit !(l && s && l < s
 grep -q '^  lock_config.php: ' <<<"$out"; check "lockConfig ships lock_config.php in the scripts ConfigMap" $?
 [ "$(env_of MOODLE_LOCKCONFIG_VALUES "$out")" = '{"secretKeyRef": {"key": "config.json", "name": "t-moodle-settings"}}' ] \
   && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[]' ]; check "lockConfig pins the plain values from the settings Secret and an empty reference list" $?
+cfgjson=$(python3 -c "
+import yaml,sys
+print([x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Secret' and x['metadata']['name']=='t-moodle-settings'][0]['stringData']['config.json'], end='')" <<<"$out")
+[ -n "$cfgjson" ] && [ "$(env_of MOODLE_LOCKCONFIG_SHA256 "$out")" = "$(printf %s "$cfgjson" | sha256sum | cut -d' ' -f1)" ]
+check "lockConfig pins the hash of the settings Secret's values in the pod spec" $?
 out=$(render "${LOCKCFG[@]}"); post=$(env_of POST_CONFIGURE_COMMANDS "$out"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out")
 grep -qF "/i $LOCKLINE\" /var/www/html/config.php" <<<"$post" && ! grep -q 'removed its line' <<<"$pre"
 check "lockConfig with an image config.php renders the insert step and not the delete step" $?
@@ -219,7 +224,8 @@ out=$(render --set readOnlyDirroot.enabled=true --set readOnlyDirroot.secret.nam
 ! grep -q -- '- name: MOODLE_LOCKCONFIG' <<<"$out" && ! grep -q 'PREFLIGHT' <<<"$(env_of POST_CONFIGURE_COMMANDS "$out")$(env_of PRE_CONFIGURE_COMMANDS "$out")"
 check "lockConfig=false with your own config.php renders no lock check, so a leftover line is left inert" $?
 out=$(render --set moodle.lockConfig=true --set readOnlyDirroot.enabled=true); [ $? -eq 0 ] && grep -q '^  lock_config.php: ' <<<"$out" \
-  && grep -q -- '- name: chart-scripts' <<<"$out" && [ "$(env_of MOODLE_LOCKCONFIG_VALUES "$out")" = '{}' ] && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[]' ]
+  && grep -q -- '- name: chart-scripts' <<<"$out" && [ "$(env_of MOODLE_LOCKCONFIG_VALUES "$out")" = '{}' ] && [ "$(env_of MOODLE_LOCKCONFIG_REFS "$out")" = '[]' ] \
+  && [ "$(env_of MOODLE_LOCKCONFIG_SHA256 "$out")" = "$(printf %s '{}' | sha256sum | cut -d' ' -f1)" ]
 check "lockConfig with an empty moodle.config renders, with the file config.php loads and empty inputs" $?
 out=$(render "${LOCKCFG[@]}"); pre=$(env_of PRE_CONFIGURE_COMMANDS "$out"); ! grep -q '^configure_moodle_settings() {$' <<<"$pre"
 check "lockConfig without a setting the image writes keeps the image's configure_moodle_settings" $?

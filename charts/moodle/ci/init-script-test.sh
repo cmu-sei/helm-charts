@@ -131,9 +131,16 @@ mkdir -p "$WORK/lib"; printf '%s\n' '<?php' '$CFG->config_php_settings = (array)
 chmod -R a+rX "$WORK"
 cfgwith() { printf '%s\n' '<?php' 'global $CFG;' '$CFG = new stdClass();' "$@" > "$WORK/config.php"; }
 SETUP="require_once(__DIR__ . '/lib/setup.php');"
+withsha() { # docker args -> SHAARGS: the same, plus the MOODLE_LOCKCONFIG_SHA256 the chart renders beside a
+  # MOODLE_LOCKCONFIG_VALUES among them, unless the args give their own
+  SHAARGS=("$@"); local a
+  for a in "$@"; do case $a in MOODLE_LOCKCONFIG_SHA256|MOODLE_LOCKCONFIG_SHA256=*) return;; esac; done
+  for a in "$@"; do case $a in MOODLE_LOCKCONFIG_VALUES=*)
+    SHAARGS+=(-e "MOODLE_LOCKCONFIG_SHA256=$(printf %s "${a#MOODLE_LOCKCONFIG_VALUES=}" | sha256sum | cut -d' ' -f1)");; esac; done
+}
 preflight() { # step, docker -e args... -> step output, then rc= and marker=
-  local step=$1; shift
-  docker run --rm --user 65534:65534 --entrypoint sh "$@" -v "$WORK":/w:ro \
+  local step=$1; shift; withsha "$@"
+  docker run --rm --user 65534:65534 --entrypoint sh "${SHAARGS[@]}" -v "$WORK":/w:ro \
     -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -c '
     cp /w/config.php /var/www/html/config.php; cp -r /w/lib /var/www/html/; sh "/w/$0" 2>&1; echo "rc=$?"
     [ -f /tmp/.moodle-lockconfig ] && echo marker=yes || echo marker=no' "$step"
@@ -193,8 +200,8 @@ check "the configure_moodle_settings override skips the locked settings and writ
 
 # lock_config.php under the image's PHP: exact values, and every way it must refuse to serve
 lockphp() { # docker -e args..., then the PHP code -> its output, then rc=; the loader sits where the chart mounts it
-  local code=${@: -1}; set -- "${@:1:$#-1}"
-  docker run --rm --user 65534:65534 --entrypoint sh "$@" \
+  local code=${@: -1}; set -- "${@:1:$#-1}"; withsha "$@"
+  docker run --rm --user 65534:65534 --entrypoint sh "${SHAARGS[@]}" \
     -v "$CHART/files/lock_config.php":/opt/sei/custom-scripts/lock_config.php:ro "$IMAGE" -c 'php -r "$0" 2>&1; echo "rc=$?"' "$code"
 }
 refuses() { # name, message, lockphp args... -> ok when PHP fails with that message
@@ -216,6 +223,11 @@ out=$(lockphp "${LV[@]}" "$LOAD define('MOODLE_LOCKCONFIG_PREFLIGHT', true); $RE
 [ "$(head -1 <<<"$out")" = "lockConfig: 5 moodle.config settings defined in config.php" ] && grep -q '^rc=0$' <<<"$out"
 check "the preflight reports and stops before lib/setup.php would run" $?
 refuses "missing plain values fail the loader" 'MOODLE_LOCKCONFIG_VALUES is not set' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "plain values the settings Secret changed after the pod started fail the request" "does not match this pod's MOODLE_LOCKCONFIG_SHA256" \
+  -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"forcelogin":"0"}}' -e "MOODLE_LOCKCONFIG_SHA256=$(printf %s '{"core":{"forcelogin":"1"}}' | sha256sum | cut -d' ' -f1)" \
+  -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
+refuses "plain values without their hash fail the request" 'MOODLE_LOCKCONFIG_SHA256 is not set' \
+  -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_SHA256' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"
 refuses "a Secret reference without its variable fails the request" 'MOODLE_CFGSECRET_0 is not set' \
   -e 'MOODLE_LOCKCONFIG_VALUES={}' -e 'MOODLE_LOCKCONFIG_REFS=[{"env":"MOODLE_CFGSECRET_0","plugin":"core","name":"x"}]' "$LOAD $REQ"
 refuses "a non-scalar value fails the request" 'core/a is not a scalar' -e 'MOODLE_LOCKCONFIG_VALUES={"core":{"a":[1]}}' -e 'MOODLE_LOCKCONFIG_REFS=[]' "$LOAD $REQ"

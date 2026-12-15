@@ -8,10 +8,15 @@
 // lib/setup.php snapshots $CFG into $CFG->config_php_settings and keeps
 // $CFG->forced_plugin_settings, which is why this must run before it.
 //
-// The inputs are environment variables, which are fixed when the pod starts, so a pod keeps the
-// settings it started with while kubelet refreshes mounted ConfigMaps and Secrets under it:
+// The inputs are environment variables, which kubelet does not refresh under a running container
+// the way it does mounted ConfigMaps and Secrets:
 //   MOODLE_LOCKCONFIG_VALUES  moodle.config's plain values, by component (the settings Secret)
-//   MOODLE_LOCKCONFIG_REFS    its Secret references: which MOODLE_CFGSECRET_n holds which setting
+//   MOODLE_LOCKCONFIG_SHA256  their hash, literal in the pod spec
+//   MOODLE_LOCKCONFIG_REFS    its Secret references, literal in the pod spec: which
+//                             MOODLE_CFGSECRET_n holds which setting
+// A container that restarts reads the settings Secret again, and a later release may have changed
+// it, so values that no longer match the pod's hash are refused rather than paired with the pod's
+// references; the rollout replaces the pod.
 // Anything missing or malformed fails the request instead of serving with the lock off.
 // config.php loads this when MOODLE_LOCKCONFIG_VALUES is set, or when the boot's check left
 // /tmp/.moodle-lockconfig in this container, so a process that lost the environment fails too.
@@ -33,9 +38,18 @@
         }
         return $data;
     };
+    $plain = $env('MOODLE_LOCKCONFIG_VALUES');
+    $sha = getenv('MOODLE_LOCKCONFIG_SHA256');
+    if ($sha === false) {
+        throw new \RuntimeException('lockConfig: MOODLE_LOCKCONFIG_SHA256 is not set');
+    }
+    if (!hash_equals($sha, hash('sha256', (string) getenv('MOODLE_LOCKCONFIG_VALUES')))) {
+        throw new \RuntimeException('lockConfig: MOODLE_LOCKCONFIG_VALUES does not match this pod\'s MOODLE_LOCKCONFIG_SHA256: '
+            . 'the settings Secret changed after the pod was created, and the rollout replaces the pod');
+    }
     $settings = [];
     // An object of component objects; json_decode makes both arrays with string keys.
-    foreach ($env('MOODLE_LOCKCONFIG_VALUES') as $component => $values) {
+    foreach ($plain as $component => $values) {
         if (!is_string($component) || !is_array($values)) {
             throw new \RuntimeException('lockConfig: MOODLE_LOCKCONFIG_VALUES is not an object of components');
         }

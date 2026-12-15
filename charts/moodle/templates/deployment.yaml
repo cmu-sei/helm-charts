@@ -866,8 +866,11 @@ spec:
               value: {{ $oidc.waitInterval | quote }}
             {{- end }}
           {{- if $moodle.lockConfig }}
-            # Read by lock_config.php on every request. Env is fixed for the pod's life, so a pod keeps
-            # the settings it started with while kubelet refreshes the mounted files under it.
+            # Read by lock_config.php on every request. The reference list and the values' hash are
+            # literal in this pod spec. The values come from the settings Secret, which kubelet reads
+            # again when a container restarts, so the loader refuses values a later release changed
+            # instead of pairing them with this pod's references.
+            {{- $lockValues := ternary (toJson $configSplit.plain) "{}" (not (empty $configSplit.plain)) }}
             - name: MOODLE_LOCKCONFIG_VALUES
               {{- if $configSplit.plain }}
               valueFrom:
@@ -875,8 +878,10 @@ spec:
                   name: {{ include "moodle.settings.secretName" $ }}
                   key: config.json
               {{- else }}
-              value: "{}"
+              value: {{ $lockValues | quote }}
               {{- end }}
+            - name: MOODLE_LOCKCONFIG_SHA256
+              value: {{ sha256sum $lockValues | quote }}
             - name: MOODLE_LOCKCONFIG_REFS
               value: {{ toJson ($configSplit.refs | default list) | quote }}
           {{- end }}
