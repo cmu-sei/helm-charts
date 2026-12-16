@@ -333,6 +333,7 @@ player-ui:
 
   ## assets/settings.json content in yaml form. Takes precedence over settings: value when populated.
   settingsYaml:
+    # DocsUrl: ""
     # AppLightModePrimaryHexColor: "#3B62A5"
     # AppLightModePrimaryHexTextColor: "#FFFFFF"
     # AppDarkModePrimaryHexColor: "#6A8DCA"
@@ -367,7 +368,7 @@ player-ui:
     #   enabled: true
 
   ## settings is stringified json that gets included as appsettings.Production.json
-  settings: "{}"
+  settings: "{\"DocsUrl\": \"\"}"
   # settings: '{
   #   "ApiUrl": "https://player.example.com",
   #   "OIDCSettings": {
