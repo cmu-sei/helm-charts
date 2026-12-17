@@ -243,9 +243,17 @@ env:
   # Core__LaunchUrl: /lp
   # Core__DocPath: wwwroot/docs
   # Core__AllowUnprivilegedVmReconfigure: false
+  ## Capacity check (GET api/workspace/{id}/capacity). Advisory only; nothing is reserved.
+  ## Headroom is the share of each host's memory kept back before counting it free.
+  # Core__CapacityHeadroomPercent: 20
+  # Core__CapacityCacheSeconds: 30
   ## Show admins the Disks tab, which lists the disks (vSphere) or template VMs (Proxmox) a
   ## template can deploy from. On vSphere it searches the whole DiskStore datastore.
   # Core__EnableTemplateSources: false
+  ## Janitor: report stale workspaces idle longer than these (report-only). Durations are a
+  ## number and a unit: s, m (minutes), d, w or y.
+  # Core__Expirations__UnpublishedWorkspaceTimeout: 1w
+  # Core__Expirations__InactiveWorkspaceExpiration: 1y
 
   # Pod__HypervisorType: Vsphere
   # Pod__Url: ""
@@ -295,8 +303,6 @@ env:
   # OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
   # Optional: override the service name reported to collectors
   # OTEL_SERVICE_NAME: topomojo-api
-  Core__Expirations__UnpublishedWorkspaceTimeout: ""
-  Core__Expirations__InactiveWorkspaceExpiration: ""
 
 ## Create a seed data file based on the contents of an existing secret
 ## or by values that support templating via the tpl function.

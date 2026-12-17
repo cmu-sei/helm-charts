@@ -70,6 +70,8 @@ You can add any number of unique entries in this format to TopoMojo API's config
 
 **If you specify any Oidc__UserRolesClaimMap__\* values in your application configuration, no default mappings will be applied.** If you don't specify any claim mappings, you'll automatically receive the default mappings.
 
+**Upgrade note for `2.13.0`:** a mapping to `Disabled` (for example `Oidc__UserRolesClaimMap__banned: Disabled`) is ignored, and the API logs a warning at startup naming it. Before upgrading, set the role of each user the mapping kept out to **Disabled** in TopoMojo's admin Users tab; a user with that role can't sign in whatever role the identity provider gives. For people who have never signed in to TopoMojo, and so have no TopoMojo account to disable, deny them access to TopoMojo's client at the identity provider. `2.13.0` also requires the Administrator role for any account that registers gamespaces for other players, so give the TopoMojo account behind Gameboard or the Moodle plugin that role before upgrading.
+
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `Oidc__UserRolesClaimPath` | Path to roles in JWT | `realm_access.roles` (Keycloak default). <br> Set this to `""` to disable IDP role mapping. |
@@ -171,18 +173,27 @@ unset (the default is `false`) and behavior is unchanged.
 | `Core__DocPath` | Server-relative path where workspace document assets are served from | `wwwroot/docs` |
 | `Core__AllowUnprivilegedVmReconfigure` | Allow unprivileged users to set VM networks to reserved network segments | `false` |
 | `Core__AllowPrivilegedNetworkIsolationExemption` | On vSphere, let Builders connect a VM to any hypervisor network, not only the workspace's networks and the shared networks | `false` |
+| `Core__CapacityHeadroomPercent` | Share of each host's memory, in percent, held back before the workspace capacity estimate (`GET api/workspace/{id}/capacity`) counts it free. The estimate is advisory; nothing is reserved. The admin dashboard's **Hypervisor Capacity** shows raw use, without headroom. Values are limited to 0–90. | `20` |
+| `Core__CapacityCacheSeconds` | How long, in seconds, a hypervisor capacity read is reused, by both the workspace estimate and the admin dashboard. TopoMojo UI `2.9.0`'s dashboard always says its figures can be up to 30 seconds old; its "as of" time shows when they were read. | `30` |
 | `Core__EnableTemplateSources` | Show admins the **Disks** tab, which lists the disks (vSphere) or template VMs (Proxmox) a template can deploy from. On vSphere it searches the whole disk store each time the tab loads. | `false` |
 
 #### Janitor Settings
 
-The Janitor cleans up idle workspace VMs and reports stale workspaces. A workspace counts as *published* when its audience isn't empty. Durations use a number and a unit, such as `12h`, `1d`, `1w`, or `1y`.
+The Janitor cleans up idle workspace VMs, orphaned workspace documents and, from TopoMojo `2.13.0`, orphaned ISOs, and reports stale workspaces. A workspace counts as *published* when its audience isn't empty. Durations use a number and a unit: `s`, `m` (minutes), `d`, `w` or `y`, such as `1d`, `1w` or `1y`. Hours (`h`) aren't accepted, and a value TopoMojo can't read counts as 0.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `Core__Expirations__DryRun` | Report idle workspace VMs without removing them. Set to `false` to let the Janitor remove them. Stale workspaces are always report-only. | `true` |
+| `Core__Expirations__DryRun` | Report idle workspace VMs, orphaned workspace documents and orphaned ISOs without removing them. Set to `false` to let the Janitor remove them. Stale workspaces are always report-only. | `true` |
 | `Core__Expirations__IdleWorkspaceVmsExpiration` | Remove workspace VMs idle longer than this. Only the deployed VMs are removed; the workspace's templates and saved disks aren't affected. | `1d` |
 | `Core__Expirations__UnpublishedWorkspaceTimeout` | Report unpublished workspaces idle longer than this | `1w` |
 | `Core__Expirations__InactiveWorkspaceExpiration` | Report published workspaces with no launches for longer than this | `1y` |
+
+**Upgrade notes for `2.13.0`:**
+
+- Whatever `Core__Expirations__DryRun` is set to, deleting a workspace deletes the ISOs uploaded to it that no template or active gamespace in this instance still uses.
+- With `Core__Expirations__DryRun: false`, the Janitor also deletes ISOs left in the ISO store by workspaces that don't exist in this instance's database. Review the `OrphanedIso` entries in a dry-run report before turning it off.
+- Deleted ISOs can't be recovered by rolling back. If several TopoMojo instances share one ISO store, one instance can delete ISOs another still uses: the sweep doesn't know the other instance's workspaces, and a workspace imported between instances can keep its id, so deleting it on one instance removes ISOs both use. Give each instance its own ISO store. Keeping `Core__Expirations__DryRun: true` on all of them stops only the Janitor sweep, not deletion with a workspace.
+- Chart versions `0.11.0` to `0.14.0` set `Core__Expirations__UnpublishedWorkspaceTimeout` and `Core__Expirations__InactiveWorkspaceExpiration` to `""`, which TopoMojo reads as 0, so the Janitor reported every workspace as stale. If a values file saved from one of them, or the overrides stored in your release (`helm get values <release>`), still has those two empty keys, remove them or set them to `1w` and `1y` when you upgrade. If you upgrade with `--reuse-values`, Helm also keeps the earlier chart's defaults, which `helm get values` doesn't show: check `helm get values --all <release>`, or upgrade with `--reset-then-reuse-values` so this chart's defaults apply. That flag still keeps stored overrides, so if the empty keys are among them, set them to `1w` and `1y` explicitly, or pass your cleaned values with `--reset-values`.
 
 ### OpenAPI/Swagger
 
