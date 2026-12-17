@@ -171,11 +171,13 @@ unset (the default is `false`) and behavior is unchanged.
 | `Core__DocPath` | Server-relative path where workspace document assets are served from | `wwwroot/docs` |
 | `Core__AllowUnprivilegedVmReconfigure` | Allow unprivileged users to set VM networks to reserved network segments | `false` |
 | `Core__AllowPrivilegedNetworkIsolationExemption` | On vSphere, let Builders connect a VM to any hypervisor network, not only the workspace's networks and the shared networks | `false` |
+| `Core__CapacityHeadroomPercent` | Share of each host's memory, in percent, held back before the capacity check counts it free. The check (`GET api/workspace/{id}/capacity` and the admin dashboard's **Hypervisor Capacity**) is advisory; nothing is reserved. | `20` |
+| `Core__CapacityCacheSeconds` | How long, in seconds, a hypervisor capacity read is reused | `30` |
 | `Core__EnableTemplateSources` | Show admins the **Disks** tab, which lists the disks (vSphere) or template VMs (Proxmox) a template can deploy from. On vSphere it searches the whole disk store each time the tab loads. | `false` |
 
 #### Janitor Settings
 
-The Janitor cleans up idle workspace VMs and reports stale workspaces. A workspace counts as *published* when its audience isn't empty. Durations use a number and a unit, such as `12h`, `1d`, `1w`, or `1y`.
+The Janitor cleans up idle workspace VMs and reports stale workspaces. A workspace counts as *published* when its audience isn't empty. Durations use a number and a unit: `s`, `m` (minutes), `d`, `w` or `y`, such as `30m`, `1d`, `1w` or `1y`. Hours (`h`) aren't accepted, and a value TopoMojo can't read counts as 0.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
