@@ -179,24 +179,32 @@ grep -q 'loaded after lib/setup.php' <<<"$out" && grep -q '^rc=1$' <<<"$out"
 check "on Moodle's real lib/setup.php, the POST preflight shows why a line after setup fails" $?
 
 # moodle.lockConfig on settings the image writes with cfg.php at boot: the rendered override skips
-# exactly the locked ones. php is stubbed, so this checks which writes the override would make.
-helm template t "$CHART" -f "$CHART/ci/default-values.yaml" --set moodle.lockConfig=true \
-  --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0 | python3 -c "
+# exactly the locked ones. php is stubbed: a cfg.php --set call prints the setting it would write, and
+# a read prints nothing, as for an unset setting, so the pathtogs fill-if-empty branch runs.
+lock_cfg_writes() { # extra helm args -> sorted settings written; the run's output is left in $WORK/lock-cfg.out
+  helm template t "$CHART" -f "$CHART/ci/default-values.yaml" --set moodle.lockConfig=true "$@" | python3 -c "
 import yaml,sys
 d=[x for x in yaml.safe_load_all(sys.stdin) if x and x.get('kind')=='Deployment'][0]['spec']['template']['spec']
 pre=[e['value'] for e in d['containers'][0]['env'] if e['name']=='PRE_CONFIGURE_COMMANDS'][0].splitlines()
 i=next(n for n,l in enumerate(pre) if l.startswith('cfg_unless_locked() {'))
 j=next(n for n,l in enumerate(pre) if l.startswith('configure_moodle_settings() {'))
 k=next(n for n in range(j,len(pre)) if pre[n]=='}')
-print('php() { echo \"wrote \${4#--name=}\"; }')
+print('php() { case \"\$*\" in *--set=*) echo \"wrote \${4#--name=}\";; esac; }')
 print('\n'.join(pre[i:k+1]))
 print('configure_moodle_settings')" > "$WORK/lock-cfg.sh"
-out=$(docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" /w/lock-cfg.sh 2>&1)
-wrote=$(sed -n 's/^wrote //p' <<<"$out" | sort | tr '\n' ' ')
+  docker run --rm --user 65534:65534 --entrypoint sh -v "$WORK":/w:ro "$IMAGE" /w/lock-cfg.sh >"$WORK/lock-cfg.out" 2>&1
+  sed -n 's/^wrote //p' "$WORK/lock-cfg.out" | sort | tr '\n' ' '
+}
+wrote=$(lock_cfg_writes --set moodle.config.core.smtphosts=mail:25 --set moodle.config.core.debug=0)
 echo "     image settings written: $wrote"
-[ "$wrote" = "debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtophp smtppass smtpsecure smtpuser " ] \
-  && [ "$(grep -c 'is locked by moodle.lockConfig' <<<"$out")" = 2 ]
+[ "$wrote" = "debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtogs pathtophp smtppass smtpsecure smtpuser " ] \
+  && [ "$(grep -c 'is locked by moodle.lockConfig' "$WORK/lock-cfg.out")" = 2 ]
 check "the configure_moodle_settings override skips the locked settings and writes the rest" $?
+wrote=$(lock_cfg_writes --set moodle.config.core.pathtogs=/opt/system-packages/bin/gs)
+echo "     image settings written: $wrote"
+[ "$wrote" = "debug debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtophp smtphosts smtppass smtpsecure smtpuser " ] \
+  && [ "$(grep -c 'pathtogs is locked by moodle.lockConfig' "$WORK/lock-cfg.out")" = 1 ]
+check "a locked pathtogs is left out of the override's fill-if-empty write" $?
 
 # lock_config.php under the image's PHP: exact values, and every way it must refuse to serve
 lockphp() { # docker -e args..., then the PHP code -> its output, then rc=; the loader sits where the chart mounts it
