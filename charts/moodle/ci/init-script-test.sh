@@ -180,7 +180,7 @@ check "on Moodle's real lib/setup.php, the POST preflight shows why a line after
 
 # moodle.lockConfig on settings the image writes with cfg.php at boot: the rendered override skips
 # exactly the locked ones. php is stubbed: a cfg.php --set call prints the setting it would write, and
-# a read prints nothing, as for an unset setting, so the pathtogs fill-if-empty branch runs.
+# a read of pathtogs prints $SAVED_PATHTOGS, empty unless a case sets it, as for an unset setting.
 lock_cfg_writes() { # extra helm args -> sorted settings written; the run's output is left in $WORK/lock-cfg.out
   # DOCKER_ENV, if set, is extra docker run arguments, such as -e to empty an image env default.
   helm template t "$CHART" -f "$CHART/ci/default-values.yaml" --set moodle.lockConfig=true "$@" | python3 -c "
@@ -190,7 +190,7 @@ pre=[e['value'] for e in d['containers'][0]['env'] if e['name']=='PRE_CONFIGURE_
 i=next(n for n,l in enumerate(pre) if l.startswith('cfg_unless_locked() {'))
 j=next(n for n,l in enumerate(pre) if l.startswith('configure_moodle_settings() {'))
 k=next(n for n in range(j,len(pre)) if pre[n]=='}')
-print('php() { case \"\$*\" in *--set=*) echo \"wrote \${4#--name=}\";; esac; }')
+print('php() { case \"\$*\" in *--set=*) echo \"wrote \${4#--name=}\";; *--name=pathtogs*) printf %s \"\${SAVED_PATHTOGS:-}\";; esac; }')
 print('\n'.join(pre[i:k+1]))
 print('configure_moodle_settings')" > "$WORK/lock-cfg.sh"
   docker run --rm --user 65534:65534 ${DOCKER_ENV:-} --entrypoint sh -v "$WORK":/w:ro "$IMAGE" /w/lock-cfg.sh >"$WORK/lock-cfg.out" 2>&1
@@ -214,6 +214,11 @@ wrote=$(DOCKER_ENV="-e SMTP_HOST= -e MOODLE_MAIL_NOREPLY_ADDRESS= -e MOODLE_MAIL
 echo "     image settings written: $wrote"
 [ "$wrote" = "debugdisplay enableblogs pathtodu ${gs}pathtophp " ] && grep -q 'SMTP_HOST is empty' "$WORK/lock-cfg.out"
 check "with the mail variables empty the override writes no mail settings" $?
+# A pathtogs already saved in Moodle is kept: the read returns it, so the fill-if-empty write is skipped.
+wrote=$(DOCKER_ENV="-e SAVED_PATHTOGS=/opt/custom/gs" lock_cfg_writes --set moodle.config.core.debug=0)
+echo "     image settings written: $wrote"
+[ "$wrote" = "debugdisplay emailsubjectprefix enableblogs noreplyaddress pathtodu pathtophp smtphosts smtppass smtpsecure smtpuser " ]
+check "a pathtogs already saved in Moodle is not overwritten" $?
 
 # lock_config.php under the image's PHP: exact values, and every way it must refuse to serve
 lockphp() { # docker -e args..., then the PHP code -> its output, then rc=; the loader sits where the chart mounts it
