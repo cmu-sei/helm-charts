@@ -9,7 +9,7 @@
 # override that skips locked settings, and lock_config.php itself under the image's PHP.
 set -u
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
-IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.4}"
+IMAGE="${IMAGE:-erseco/alpine-moodle:v5.2.6}"
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "skip: docker is not available"; exit 0; }
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"; docker volume rm -f sp-test-vol >/dev/null 2>&1' EXIT
 fail=0
