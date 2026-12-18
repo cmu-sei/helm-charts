@@ -222,7 +222,8 @@ configure_moodle_settings() {
   echo "Configuring settings...";
   cfg_unless_locked pathtophp /usr/bin/php;
   cfg_unless_locked pathtodu /usr/bin/du;
-  if [ -z "$(php /var/www/html/admin/cli/cfg.php --name=pathtogs 2>/dev/null)" ]; then
+  # The image's step, plus a check for gs, which images before 5.2.6 don't ship.
+  if [ -x /usr/bin/gs ] && [ -z "$(php /var/www/html/admin/cli/cfg.php --name=pathtogs 2>/dev/null)" ]; then
     cfg_unless_locked pathtogs /usr/bin/gs;
   fi
   cfg_unless_locked enableblogs 0;
