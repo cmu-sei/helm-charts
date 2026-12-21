@@ -253,6 +253,9 @@ See [Infrastructure Inventory](https://github.com/cmu-sei/Caster.Api/blob/main/d
 | `Terraform__KubernetesJobs__QueryImageTagsRegex` | Image tags regex filter | `"^([0-9]\\d*\\.\\d+\\.\\d+)$"` |
 | `Terraform__KubernetesJobs__QueryImageTagsMinutes` | Image tags query interval | `"720"` |
 | `Terraform__KubernetesJobs__PodReadyTimeoutSeconds` | Max seconds to wait for a job pod to become ready | `"120"` |
+| `Terraform__KubernetesJobs__IsolateWorkspaces` | Mount only each job's own workspace folder of the volume. See [Workspace Isolation](#workspace-isolation) | `"true"` (default) |
+| `Terraform__KubernetesJobs__PluginCacheDirectory` | The plugin cache inside `VolumeMountPath`, mounted writable into every job; `""` for none | `"/terraform/plugin-cache"` (default) |
+| `Terraform__KubernetesJobs__ReadOnlyDirectories__0` | A folder inside `VolumeMountPath` mounted read-only into every job, such as the provider mirror; indexed list | `"/terraform/plugins"` (default) |
 
 The following are optional. By default the chart manages the job volume via a
 PersistentVolumeClaim and sets the `PersistentVolumeClaimName`, `VolumeMountPath`,
@@ -272,6 +275,28 @@ custom V1Job spec.
 | `Terraform__KubernetesJobs__ConfigMaps__0__MountPath` | Mount path for the indexed ConfigMap | `"/usr/local/share/ca-certificates/"` |
 | `Terraform__KubernetesJobs__JobTemplateFile` | Path to a V1Job YAML file to use as the job template | `""` |
 | `Terraform__KubernetesJobs__JobTemplateYaml` | Inline V1Job YAML string to use as the job template | `""` |
+
+#### Workspace Isolation
+
+With `Terraform__KubernetesJobs__IsolateWorkspaces: "true"` (the default from chart 1.14.0), a job's pod mounts only three kinds of folder from the shared volume. Without this, any project's Terraform could read every other workspace's state and saved plans, and change another workspace's pending plan.
+
+| Folder | Access |
+|--------|--------|
+| Its own workspace, `RootWorkingDirectory/<workspaceId>`, as its working directory | read-write |
+| `PluginCacheDirectory` | read-write |
+| Each of `ReadOnlyDirectories`, and `Terraform__PluginDirectory` when it's on the volume | read-only |
+
+Paths stay what they were, so the `terraformrc` value's `plugin_cache_dir` and `filesystem_mirror` (`/terraform/plugin-cache`, `/terraform/plugins/linux_amd64`) work with the defaults. Before upgrading:
+
+- `RootWorkingDirectory`, `PluginCacheDirectory` and `ReadOnlyDirectories` must be inside `VolumeMountPath` (`/terraform`, set by the chart), and no shared folder may hold or be inside the workspaces or the writable cache. Otherwise the API won't start; the error names the setting.
+- If your jobs' plugin cache or provider mirror is somewhere else on the volume, set `PluginCacheDirectory` and `ReadOnlyDirectories` to it. Jobs no longer see the rest of the volume.
+- A `.terraformrc` kept on the shared volume is no longer visible to jobs. Use the chart's `terraformrc` value, which the chart mounts into jobs from a ConfigMap, or add your own under `Terraform__KubernetesJobs__ConfigMaps`.
+- Remove `plugin_cache_may_break_dependency_lock_file` from your `.terraformrc`, and `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE` from the run environment, if you set either. Caster now keeps each workspace's `.terraform.lock.hcl` between runs, which is what lets runs use the cache without that setting, and the setting makes Terraform trust the shared, writable cache without checking it.
+- Use job images with Terraform 1.4 or later. Those only use a cached provider that matches the workspace's lock file. Older Terraform uses a cached provider without checking it when the lock file has no checksums for it yet, as at a workspace's first `init`.
+- A custom `Terraform__KubernetesJobs__ImageName` must have `/bin/sh`, as `hashicorp/terraform` does: plan jobs run Terraform through a small shell wrapper, so the plan's JSON is written to a file rather than the pod's log.
+- A job template's volume that uses the chart's PersistentVolumeClaim, or a host path holding or inside `HostVolumePath`, under another name is left out of the job, and so is a sidecar or init container's mount of the shared volume.
+
+`IsolateWorkspaces: "false"` mounts the whole volume as before, for a layout that can't be changed yet. See [Runs](https://github.com/cmu-sei/Caster.Api/blob/main/docs/Runs.md#workspace-isolation) in Caster.Api.
 
 > **GitLab prerequisites:** create a dedicated group for Caster projects, generate a token with `api` scope, and confirm the token has access to the group.
 

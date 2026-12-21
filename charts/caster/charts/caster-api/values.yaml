@@ -267,7 +267,8 @@ env:
   Terraform__StateRetryCount: 12
   Terraform__StateRetryIntervalSeconds: 5
   # Read each successful plan's machines and networks for the Topology view: one extra
-  # "terraform show -json" per plan (one more pod when Runs execute as k8s jobs).
+  # "terraform show -json" per plan. As k8s jobs it runs in the plan's own pod and writes a
+  # file, so the sensitive values it holds never reach the pod's log.
   Terraform__GenerateTopology: "true"
   # Environment variables Terraform runs get from the API container.
   # InheritAll "true" passes every one of them to every run, including the API's own
@@ -313,6 +314,14 @@ env:
   Terraform__KubernetesJobs__QueryImageTagsMinutes: "720"
   # Max seconds to wait for a job pod to become ready
   Terraform__KubernetesJobs__PodReadyTimeoutSeconds: "120"
+  # Each job mounts only its own workspace folder of the volume, so a project's Terraform can't
+  # read or change other workspaces' state and plans, plus the plugin cache (writable) and the
+  # read-only folders (the provider mirror; Terraform__PluginDirectory is added when it's on the
+  # volume). RootWorkingDirectory and these folders must be inside VolumeMountPath ("/terraform"),
+  # or the API won't start. The defaults match terraformrc's. "false" mounts the whole volume.
+  Terraform__KubernetesJobs__IsolateWorkspaces: "true"
+  Terraform__KubernetesJobs__PluginCacheDirectory: "/terraform/plugin-cache"
+  Terraform__KubernetesJobs__ReadOnlyDirectories__0: "/terraform/plugins"
 
   # Use a hostPath volume instead of the chart-managed PersistentVolumeClaim.
   # When enabled, HostVolumePath is mounted instead of the PVC settings below.
