@@ -240,6 +240,17 @@ See [Infrastructure Inventory](https://github.com/cmu-sei/Caster.Api/blob/main/d
 
 #### Kubernetes Jobs
 
+From chart 1.14.0 (Caster.Api 3.9.0), each Kubernetes job mounts only its own workspace folder of the volume, with `Terraform__KubernetesJobs__IsolateWorkspaces: "true"`. Before, every job got the whole volume. Before upgrading a deployment with `Terraform__KubernetesJobs__Enabled: "true"`:
+
+- `RootWorkingDirectory` must be inside `VolumeMountPath`, as the defaults (`/terraform/root` inside `/terraform`) are, or the API won't start.
+- A `.terraformrc` that puts a plugin cache or provider mirror anywhere other than `/terraform/plugin-cache` and `/terraform/plugins` needs those paths in `PluginCacheDirectory` and `ReadOnlyDirectories__<n>`. Jobs see nothing else on the volume.
+- A `.terraformrc` kept on the volume is no longer visible to jobs. Mount it from a ConfigMap, as `terraformrc.enabled` does.
+- Remove `plugin_cache_may_break_dependency_lock_file` from the `.terraformrc`, and `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE` from the run environment, if either is set.
+- A custom `ImageName` must include `/bin/sh`, as `hashicorp/terraform` does.
+- `IsolateWorkspaces: "false"` mounts the whole volume as before.
+
+The plugin cache is shared by every job and writable, so isolation doesn't cover it. Caster now keeps each workspace's dependency lock file, and with Terraform 1.4 or later a cached provider is used only when it matches that lock file's checksums. Older Terraform images trust the cache at a workspace's first `init`. To leave the cache out, set `PluginCacheDirectory` to `""`, remove `plugin_cache_dir` from the `.terraformrc`, and serve providers from a read-only `filesystem_mirror` in `ReadOnlyDirectories__<n>`. See [Runs](https://github.com/cmu-sei/Caster.Api/blob/3.9.0/docs/Runs.md) in Caster.Api.
+
 | Setting | Description | Example |
 |-----------|-------------|---------|
 | `Terraform__KubernetesJobs__Enabled` | Enable Kubernetes job execution | `"false"` |
