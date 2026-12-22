@@ -2,6 +2,27 @@ apiVersion: v1
 entries:
   alloy:
   - apiVersion: v2
+    created: "2026-12-22T13:33:40.069901789Z"
+    dependencies:
+    - name: alloy-api
+      repository: file://charts/alloy-api
+      version: '*'
+    - name: alloy-ui
+      repository: file://charts/alloy-ui
+      version: '*'
+    description: Alloy enables users to launch on-demand events or join instances
+      of already-running simulations.
+    digest: b5e8db120b771665d8f5af9174fa0c351e9dffd4fad7e165d4ad10bc26ba4a55
+    home: https://cmu-sei.github.io/crucible/alloy/
+    name: alloy
+    sources:
+    - https://github.com/cmu-sei/Alloy.Api
+    - https://github.com/cmu-sei/Alloy.Ui
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/alloy-1.11.1/alloy-1.11.1.tgz
+    version: 1.11.1
+  - apiVersion: v2
     created: "2026-11-13T14:13:22.836186296Z"
     dependencies:
     - name: alloy-api
@@ -1703,6 +1724,26 @@ entries:
     version: 0.1.1
   caster:
   - apiVersion: v2
+    created: "2026-12-22T13:33:40.296528547Z"
+    dependencies:
+    - name: caster-api
+      repository: file://charts/caster-api
+      version: '*'
+    - name: caster-ui
+      repository: file://charts/caster-ui
+      version: '*'
+    description: Caster enables the coded design and deployment of cyber topologies.
+    digest: 01e8d677d20cae27ba3fae1f01a0d9edf3b2bf847c68823ac38b367013104338
+    home: https://cmu-sei.github.io/crucible/caster/
+    name: caster
+    sources:
+    - https://github.com/cmu-sei/Caster.Api/
+    - https://github.com/cmu-sei/Caster.Ui/
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/caster-1.14.0/caster-1.14.0.tgz
+    version: 1.14.0
+  - apiVersion: v2
     created: "2026-11-25T19:02:57.605839926Z"
     dependencies:
     - name: caster-api
@@ -2567,6 +2608,27 @@ entries:
     - https://github.com/cmu-sei/helm-charts/releases/download/chronicle-0.1.0/chronicle-0.1.0.tgz
     version: 0.1.0
   cite:
+  - apiVersion: v2
+    created: "2026-12-22T13:33:40.469784407Z"
+    dependencies:
+    - name: cite-api
+      repository: file://charts/cite-api
+      version: '*'
+    - name: cite-ui
+      repository: file://charts/cite-ui
+      version: '*'
+    description: CITE enables participants from different organizations to evaluate,
+      score, and comment on cyber incidents.
+    digest: b12ebc47ac1b6dd294b737d92c1b7ea48bfc6101b37a45061de81e21eb955bb6
+    home: https://cmu-sei.github.io/crucible/cite/
+    name: cite
+    sources:
+    - https://github.com/cmu-sei/cite.Api
+    - https://github.com/cmu-sei/cite.Ui
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/cite-1.15.1/cite-1.15.1.tgz
+    version: 1.15.1
   - apiVersion: v2
     created: "2026-11-25T19:02:57.803655089Z"
     dependencies:
@@ -5459,6 +5521,27 @@ entries:
     version: 0.1.0
   gallery:
   - apiVersion: v2
+    created: "2026-12-22T13:33:40.641099743Z"
+    dependencies:
+    - name: gallery-api
+      repository: file://charts/gallery-api
+      version: '*'
+    - name: gallery-ui
+      repository: file://charts/gallery-ui
+      version: '*'
+    description: Gallery enables participants to review cyber incident data by source
+      type.
+    digest: 9b7be0572b8f30b4021f695780df769b6ce17098f05b07f6e92f92ebcd6ece11
+    home: https://cmu-sei.github.io/crucible/gallery/
+    name: gallery
+    sources:
+    - https://github.com/cmu-sei/Gallery.Api/
+    - https://github.com/cmu-sei/Gallery.Ui/
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/gallery-1.17.1/gallery-1.17.1.tgz
+    version: 1.17.1
+  - apiVersion: v2
     created: "2026-11-25T19:51:35.66171713Z"
     dependencies:
     - name: gallery-api
@@ -7793,6 +7876,39 @@ entries:
     version: 1.17.5
   player:
   - apiVersion: v2
+    created: "2026-12-22T13:33:40.836351969Z"
+    dependencies:
+    - name: console-ui
+      repository: file://charts/console-ui
+      version: '*'
+    - name: player-api
+      repository: file://charts/player-api
+      version: '*'
+    - name: player-ui
+      repository: file://charts/player-ui
+      version: '*'
+    - name: vm-api
+      repository: file://charts/vm-api
+      version: '*'
+    - name: vm-ui
+      repository: file://charts/vm-ui
+      version: '*'
+    description: Player is a window into virtual environments - enabling assignment
+      of team membership and customization of responsive, browser-based user interfaces.
+    digest: 9b7e41b83f1948d02ac3cfd58ff1a57a17c0e9f2458f8a2638341a3a261d16ce
+    home: https://cmu-sei.github.io/crucible/player
+    name: player
+    sources:
+    - https://github.com/cmu-sei/Player.Api
+    - https://github.com/cmu-sei/Player.Ui
+    - https://github.com/cmu-sei/Vm.Api
+    - https://github.com/cmu-sei/Vm.Ui
+    - https://github.com/cmu-sei/Console.Ui
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/player-1.22.1/player-1.22.1.tgz
+    version: 1.22.1
+  - apiVersion: v2
     created: "2026-11-25T19:02:58.199515755Z"
     dependencies:
     - name: console-ui
@@ -9488,6 +9604,27 @@ entries:
     - https://github.com/cmu-sei/helm-charts/releases/download/staticweb-0.1.1/staticweb-0.1.1.tgz
     version: 0.1.1
   steamfitter:
+  - apiVersion: v2
+    created: "2026-12-22T13:33:40.993376054Z"
+    dependencies:
+    - name: steamfitter-api
+      repository: file://charts/steamfitter-api
+      version: '*'
+    - name: steamfitter-ui
+      repository: file://charts/steamfitter-ui
+      version: '*'
+    description: Steamfitter enables the organization and execution of scenario tasks
+      on virtual machines.
+    digest: 1a699725347f1b27cc84dc590b36efe310144860e41fd6df3941f4f616f92191
+    home: https://cmu-sei.github.io/crucible/steamfitter
+    name: steamfitter
+    sources:
+    - https://github.com/cmu-sei/steamfitter.api
+    - https://github.com/cmu-sei/steamfitter.ui
+    type: application
+    urls:
+    - https://github.com/cmu-sei/helm-charts/releases/download/steamfitter-1.13.1/steamfitter-1.13.1.tgz
+    version: 1.13.1
   - apiVersion: v2
     created: "2026-11-25T19:51:35.819277715Z"
     dependencies:
@@ -11199,4 +11336,4 @@ entries:
     urls:
     - https://github.com/cmu-sei/helm-charts/releases/download/webmail-0.1.0/webmail-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T19:31:47.913641372Z"
+generated: "2026-12-22T13:33:40.994610492Z"
