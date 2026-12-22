@@ -306,6 +306,15 @@ caster-api:
     Terraform__KubernetesJobs__Namespace: "default"
     Terraform__KubernetesJobs__Context: ""
     Terraform__KubernetesJobs__RootWorkingDirectory: "/terraform/root"
+    # Mount only each job's own workspace folder of the volume, so a project's Terraform can't
+    # read or change other workspaces' files. RootWorkingDirectory, PluginCacheDirectory and
+    # ReadOnlyDirectories must then be inside VolumeMountPath. "false" mounts the whole volume.
+    Terraform__KubernetesJobs__IsolateWorkspaces: "true"
+    # The jobs' plugin_cache_dir (or TF_PLUGIN_CACHE_DIR), mounted writable. Empty for none.
+    Terraform__KubernetesJobs__PluginCacheDirectory: "/terraform/plugin-cache"
+    # Folders mounted read-only into every job, such as a provider filesystem_mirror; indexed list.
+    # Terraform__PluginDirectory is added when it is inside the volume. A missing folder is created empty.
+    Terraform__KubernetesJobs__ReadOnlyDirectories__0: "/terraform/plugins"
     Terraform__KubernetesJobs__ImageRegistry: "https://registry-1.docker.io/"
     Terraform__KubernetesJobs__ImageName: "hashicorp/terraform"
     # Terraform__KubernetesJobs__ImageTags__0: "1.14"

@@ -240,12 +240,27 @@ See [Infrastructure Inventory](https://github.com/cmu-sei/Caster.Api/blob/main/d
 
 #### Kubernetes Jobs
 
+From chart 1.14.0 (Caster.Api 3.9.0), each Kubernetes job mounts only its own workspace folder of the volume, with `Terraform__KubernetesJobs__IsolateWorkspaces: "true"`. Before, every job got the whole volume. Before upgrading a deployment with `Terraform__KubernetesJobs__Enabled: "true"`:
+
+- `RootWorkingDirectory` must be inside `VolumeMountPath`, as the defaults (`/terraform/root` inside `/terraform`) are, or the API won't start.
+- A `.terraformrc` that puts a plugin cache or provider mirror elsewhere on the volume than `/terraform/plugin-cache` and `/terraform/plugins` needs those paths in `PluginCacheDirectory` and `ReadOnlyDirectories__1` on (`__0` holds the chart's `/terraform/plugins`). Jobs see nothing else on the volume. These folders must be inside `VolumeMountPath` and must not hold or be inside `RootWorkingDirectory`, and a read-only folder can't be, hold or be inside the cache, or the API won't start. A mirror in the job image itself needs nothing.
+- A `JobTemplateFile` or `JobTemplateYaml` that mounts the job volume under another name, or the same PVC or host path, loses those mounts; Caster logs a warning. For the Terraform container, put those paths in `ReadOnlyDirectories__1` on or `PluginCacheDirectory`. Sidecars and init containers can't reach the shared volume at all with `IsolateWorkspaces` on, so seed a mirror from outside the job, or set `IsolateWorkspaces: "false"`.
+- A `.terraformrc` kept on the volume is no longer visible to jobs. Mount it from a ConfigMap, as `terraformrc.enabled` does.
+- Remove `plugin_cache_may_break_dependency_lock_file` from the `.terraformrc`, and `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE` from the run environment, if either is set.
+- A custom `ImageName` must include `/bin/sh`, as `hashicorp/terraform` does.
+- `IsolateWorkspaces: "false"` mounts the whole volume as before.
+
+The plugin cache is shared by every job and writable, so isolation doesn't cover it. Caster now keeps each workspace's dependency lock file, and with Terraform 1.4 or later a cached provider is used only when it matches that lock file's checksums. Before Terraform 1.4, a cached provider is used unchecked whenever the lock file has no checksums for it yet, as at a workspace's first `init` or when a provider is added. To leave the cache out, set `PluginCacheDirectory` to `""`, remove `plugin_cache_dir` from the `.terraformrc`, and serve providers from a read-only `filesystem_mirror` in `ReadOnlyDirectories__<n>`, such as the chart's `/terraform/plugins`. See [Runs](https://github.com/cmu-sei/Caster.Api/blob/3.9.0/docs/Runs.md) in Caster.Api.
+
 | Setting | Description | Example |
 |-----------|-------------|---------|
 | `Terraform__KubernetesJobs__Enabled` | Enable Kubernetes job execution | `"false"` |
 | `Terraform__KubernetesJobs__Namespace` | Kubernetes jobs namespace | `"default"` |
 | `Terraform__KubernetesJobs__Context` | Kubernetes jobs context | `""` |
 | `Terraform__KubernetesJobs__RootWorkingDirectory` | K8s jobs root working directory | `"/terraform/root"` |
+| `Terraform__KubernetesJobs__IsolateWorkspaces` | Mount only each job's own workspace folder of the volume. `RootWorkingDirectory`, `PluginCacheDirectory` and `ReadOnlyDirectories` must then be inside `VolumeMountPath`; `"false"` mounts the whole volume | `"true"` |
+| `Terraform__KubernetesJobs__PluginCacheDirectory` | The jobs' `plugin_cache_dir` (or `TF_PLUGIN_CACHE_DIR`), mounted writable when `IsolateWorkspaces` is on. Empty for none | `"/terraform/plugin-cache"` |
+| `Terraform__KubernetesJobs__ReadOnlyDirectories__0` | Folders mounted read-only into every job when `IsolateWorkspaces` is on, such as a provider `filesystem_mirror`; indexed list. `Terraform__PluginDirectory` is added when it is inside the volume | `"/terraform/plugins"` |
 | `Terraform__KubernetesJobs__ImageRegistry` | K8s jobs image registry | `"https://registry-1.docker.io/"` |
 | `Terraform__KubernetesJobs__ImageName` | K8s jobs image name | `"hashicorp/terraform"` |
 | `Terraform__KubernetesJobs__ImageTags__0` | Explicit image tag(s); indexed list. Optional — set when not querying tags | `"1.14"` |
