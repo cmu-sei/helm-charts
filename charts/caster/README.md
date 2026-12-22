@@ -246,6 +246,9 @@ See [Infrastructure Inventory](https://github.com/cmu-sei/Caster.Api/blob/main/d
 | `Terraform__KubernetesJobs__Namespace` | Kubernetes jobs namespace | `"default"` |
 | `Terraform__KubernetesJobs__Context` | Kubernetes jobs context | `""` |
 | `Terraform__KubernetesJobs__RootWorkingDirectory` | K8s jobs root working directory | `"/terraform/root"` |
+| `Terraform__KubernetesJobs__IsolateWorkspaces` | Mount only each job's own workspace folder of the volume. `RootWorkingDirectory`, `PluginCacheDirectory` and `ReadOnlyDirectories` must then be inside `VolumeMountPath`; `"false"` mounts the whole volume | `"true"` |
+| `Terraform__KubernetesJobs__PluginCacheDirectory` | The jobs' `plugin_cache_dir` (or `TF_PLUGIN_CACHE_DIR`), mounted writable when `IsolateWorkspaces` is on. Empty for none | `"/terraform/plugin-cache"` |
+| `Terraform__KubernetesJobs__ReadOnlyDirectories__0` | Folders mounted read-only into every job when `IsolateWorkspaces` is on, such as a provider `filesystem_mirror`; indexed list. `Terraform__PluginDirectory` is added when it is inside the volume | `"/terraform/plugins"` |
 | `Terraform__KubernetesJobs__ImageRegistry` | K8s jobs image registry | `"https://registry-1.docker.io/"` |
 | `Terraform__KubernetesJobs__ImageName` | K8s jobs image name | `"hashicorp/terraform"` |
 | `Terraform__KubernetesJobs__ImageTags__0` | Explicit image tag(s); indexed list. Optional — set when not querying tags | `"1.14"` |
