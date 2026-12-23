@@ -203,7 +203,7 @@ protect_config_files() {
   return 0;
 }
 {{- end }}
-{{- $imageSettings := list "pathtophp" "pathtodu" "enableblogs" "smtphosts" "smtpuser" "smtppass" "smtpsecure" "noreplyaddress" "emailsubjectprefix" "debug" "debugdisplay" }}
+{{- $imageSettings := list "pathtophp" "pathtodu" "pathtogs" "enableblogs" "smtphosts" "smtpuser" "smtppass" "smtpsecure" "noreplyaddress" "emailsubjectprefix" "debug" "debugdisplay" }}
 {{- $skip := list }}
 {{- range .lockedCore }}{{- if has . $imageSettings }}{{- $skip = append $skip . }}{{- end }}{{- end }}
 {{- if $skip }}
@@ -222,13 +222,25 @@ configure_moodle_settings() {
   echo "Configuring settings...";
   cfg_unless_locked pathtophp /usr/bin/php;
   cfg_unless_locked pathtodu /usr/bin/du;
+  # The image's step, plus a check for gs, which images before 5.2.6 don't ship.
+  if [ -x /usr/bin/gs ] && [ -z "$(php /var/www/html/admin/cli/cfg.php --name=pathtogs 2>/dev/null)" ]; then
+    cfg_unless_locked pathtogs /usr/bin/gs;
+  fi
   cfg_unless_locked enableblogs 0;
-  cfg_unless_locked smtphosts "$SMTP_HOST:$SMTP_PORT";
-  cfg_unless_locked smtpuser "$SMTP_USER";
-  cfg_unless_locked smtppass "$SMTP_PASSWORD";
-  cfg_unless_locked smtpsecure "$SMTP_PROTOCOL";
-  cfg_unless_locked noreplyaddress "$MOODLE_MAIL_NOREPLY_ADDRESS";
-  cfg_unless_locked emailsubjectprefix "$MOODLE_MAIL_PREFIX";
+  if [ -n "${SMTP_HOST:-}" ]; then
+    cfg_unless_locked smtphosts "$SMTP_HOST${SMTP_PORT:+:$SMTP_PORT}";
+    cfg_unless_locked smtpuser "${SMTP_USER:-}";
+    cfg_unless_locked smtppass "${SMTP_PASSWORD:-}";
+    cfg_unless_locked smtpsecure "${SMTP_PROTOCOL:-}";
+  elif [ -n "${SMTP_USER:-}${SMTP_PASSWORD:-}${SMTP_PROTOCOL:-}" ]; then
+    echo "WARNING: SMTP_USER/SMTP_PASSWORD/SMTP_PROTOCOL set but SMTP_HOST is empty; SMTP settings are left as saved in Moodle." >&2;
+  fi
+  if [ -n "${MOODLE_MAIL_NOREPLY_ADDRESS:-}" ]; then
+    cfg_unless_locked noreplyaddress "$MOODLE_MAIL_NOREPLY_ADDRESS";
+  fi
+  if [ -n "${MOODLE_MAIL_PREFIX:-}" ]; then
+    cfg_unless_locked emailsubjectprefix "$MOODLE_MAIL_PREFIX";
+  fi
   if [ "${DEBUG:-false}" = "true" ]; then
     cfg_unless_locked debug 32767;
     cfg_unless_locked debugdisplay 1;
